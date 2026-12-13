@@ -1,0 +1,7 @@
+date,customer,store_id,type,title,details
+2026-11-01,Hollis Market,,known_bug,BUG-2291 (open),"Hollis Associate on Zebra devices: battery saver backgrounds the app and ends sessions early. Open since Nov 1, fix planned Q1."
+2026-11-20,Hollis Market,HM-104,renovation_start,Produce and bakery remodel,Expected 2 weeks. Map recheck due Dec 4.
+2026-11-20,Hollis Market,HM-104,renovation_mode_change,Renovation mode ON,Turned on by Ops for the renovation period.
+2026-11-30,Hollis Market,,app_release,Hollis Shopper 24.48,iOS and Android. Ships Oriient SDK 4.8.0. Staged rollout.
+2026-12-02,Kaasberg,,app_release,Kaasberg Go 5.2.0 (Android),Android only. Ships Oriient SDK 4.8.0. Staged rollout.
+2026-12-04,Hollis Market,HM-104,map_recheck_due,Post-renovation map recheck due,Status: not done.

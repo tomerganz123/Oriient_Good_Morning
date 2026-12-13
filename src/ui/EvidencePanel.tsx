@@ -1,0 +1,195 @@
+import { useEffect, useRef } from 'react';
+import type { IssueRecord } from './types';
+
+export function EvidencePanel({
+  issue,
+  onClose,
+}: {
+  issue: IssueRecord;
+  onClose: () => void;
+}) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const chart = issue.evidence.chart;
+
+  return (
+    <>
+      <div className="panel-backdrop" onClick={onClose} aria-hidden />
+      <aside className="panel" role="dialog" aria-modal="true" aria-labelledby="evidence-title">
+        <div className="panel__header">
+          <h2 id="evidence-title">Evidence</h2>
+          <button ref={closeRef} type="button" className="btn btn-secondary" onClick={onClose}>
+            Back
+          </button>
+        </div>
+
+        <section>
+          <h3>Scope</h3>
+          <p>
+            {issue.customer}
+            {issue.storeName ? ` · ${issue.storeName}` : ''}
+            {issue.appName ? ` · ${issue.appName}` : ''}
+            {issue.platform ? ` · ${issue.platform}` : ''}
+          </p>
+        </section>
+
+        {issue.evidence.assessment && (
+          <section>
+            <h3>Behavior vs technical</h3>
+            <p>
+              <strong>{issue.evidence.assessment.label}</strong>
+            </p>
+            <p>{issue.evidence.assessment.summary}</p>
+            <p className="freshness">
+              Trends — overall: {issue.evidence.assessment.overallTrend}; ≥100 m:{' '}
+              {issue.evidence.assessment.walk100Trend}; distance/duration:{' '}
+              {issue.evidence.assessment.behaviorTrend}
+            </p>
+          </section>
+        )}
+
+        <section>
+          <h3>Why it fired</h3>
+          <ul>
+            {issue.evidence.labels.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          {issue.evidence.comparisonLabel && (
+            <p className="freshness">Comparison: {issue.evidence.comparisonLabel}</p>
+          )}
+        </section>
+
+        {issue.evidence.walkMetrics && issue.evidence.walkMetrics.length > 0 && (
+          <section>
+            <h3>Walk & session metrics</h3>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+              <thead>
+                <tr>
+                  <th align="left">KPI</th>
+                  <th align="right">Current</th>
+                  <th align="right">Baseline</th>
+                  <th align="right">Delta</th>
+                </tr>
+              </thead>
+              <tbody>
+                {issue.evidence.walkMetrics
+                  .filter((m) => m.visibility === 'primary' || m.visibility === 'supporting')
+                  .map((m) => (
+                    <tr key={m.id}>
+                      <td>{m.label}</td>
+                      <td align="right">{m.current}</td>
+                      <td align="right">{m.baseline}</td>
+                      <td align="right">{m.delta}</td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
+            <details className="details">
+              <summary>More walk metrics</summary>
+              <ul>
+                {issue.evidence.walkMetrics
+                  .filter((m) => m.visibility === 'detail')
+                  .map((m) => (
+                    <li key={m.id}>
+                      {m.label}: {m.current} vs {m.baseline} ({m.delta})
+                    </li>
+                  ))}
+              </ul>
+              <p className="freshness">
+                ≥100 m positioning is success among sessions that eventually walked 100 m — not
+                whether positioning occurred within the first 100 m.
+              </p>
+            </details>
+          </section>
+        )}
+
+        {chart && (
+          <section>
+            <h3>Chart</h3>
+            <div className="chart" role="img" aria-label="Evidence chart">
+              {chart.points.map((p) => {
+                const v = p.value ?? 0;
+                const width =
+                  chart.kind === 'map_trend'
+                    ? Math.max(0, Math.min(100, v * 100))
+                    : Math.max(0, Math.min(100, v));
+                return (
+                  <div className="chart-bar" key={`${p.label}-${p.series ?? ''}`}>
+                    <span>{p.label.slice(5) || p.label}</span>
+                    <div className="chart-bar__track">
+                      <div className="chart-bar__fill" style={{ width: `${width}%` }} />
+                    </div>
+                    <span>
+                      {p.value === null
+                        ? 'n/a'
+                        : chart.kind === 'map_trend'
+                          ? v.toFixed(3)
+                          : `${v.toFixed(1)}%`}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <table className="freshness" style={{ width: '100%', borderCollapse: 'collapse' }}>
+              <caption className="freshness">Accessible values</caption>
+              <thead>
+                <tr>
+                  <th align="left">Label</th>
+                  <th align="right">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {chart.points.map((p) => (
+                  <tr key={`t-${p.label}-${p.series ?? ''}`}>
+                    <td>{p.label}</td>
+                    <td align="right">{p.value ?? 'n/a'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+
+        <section>
+          <h3>Uncertainty</h3>
+          <ul>
+            {issue.evidence.uncertainty.map((u) => (
+              <li key={u}>{u}</li>
+            ))}
+          </ul>
+        </section>
+
+        <section>
+          <h3>Sources</h3>
+          <p>{issue.evidence.sources.join(', ')}</p>
+        </section>
+
+        <section>
+          <h3>Proposed next check</h3>
+          <p>{issue.evidence.nextCheck}</p>
+        </section>
+
+        <details className="details">
+          <summary>Supporting counts</summary>
+          <ul>
+            {Object.entries(issue.evidence.counts).map(([k, v]) => (
+              <li key={k}>
+                {k}: {v === null ? 'n/a' : String(v)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      </aside>
+    </>
+  );
+}

@@ -1,0 +1,281 @@
+date,customer,store_id,store_name,country,store_status,renovation_mode,map_health_score,sessions,positioning_rate,blue_dot_availability_p50
+2026-11-09,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.908,1080,0.837,0.921
+2026-11-10,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.914,1075,0.825,0.937
+2026-11-11,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.908,1055,0.824,0.933
+2026-11-12,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.907,1052,0.822,0.93
+2026-11-13,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.903,1006,0.837,0.938
+2026-11-14,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.908,1235,0.836,0.931
+2026-11-15,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.919,1141,0.818,0.926
+2026-11-16,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.913,1041,0.815,0.929
+2026-11-17,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.918,1060,0.824,0.929
+2026-11-18,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.912,1082,0.822,0.93
+2026-11-19,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.913,1066,0.803,0.945
+2026-11-20,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.911,1014,0.816,0.933
+2026-11-21,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.897,1278,0.838,0.932
+2026-11-22,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.917,1159,0.832,0.929
+2026-11-23,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.914,1132,0.831,0.926
+2026-11-24,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.914,1119,0.824,0.924
+2026-11-25,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.896,1069,0.813,0.919
+2026-11-26,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.896,440,0.845,0.927
+2026-11-27,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.903,1187,0.825,0.921
+2026-11-28,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.906,1273,0.835,0.919
+2026-11-29,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.912,1163,0.832,0.924
+2026-11-30,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.91,1092,0.828,0.918
+2026-12-01,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.914,1074,0.824,0.938
+2026-12-02,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.905,1112,0.826,0.937
+2026-12-03,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.912,1078,0.82,0.924
+2026-12-04,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.913,1079,0.823,0.942
+2026-12-05,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.905,1324,0.826,0.934
+2026-12-06,Hollis Market,HM-101,Austin Lamar,US,Live,off,0.924,1164,0.838,0.915
+2026-11-09,Hollis Market,HM-102,Austin North,US,Live,off,0.894,800,0.812,0.93
+2026-11-10,Hollis Market,HM-102,Austin North,US,Live,off,0.9,802,0.808,0.924
+2026-11-11,Hollis Market,HM-102,Austin North,US,Live,off,0.885,852,0.827,0.92
+2026-11-12,Hollis Market,HM-102,Austin North,US,Live,off,0.884,831,0.822,0.928
+2026-11-13,Hollis Market,HM-102,Austin North,US,Live,off,0.887,818,0.822,0.937
+2026-11-14,Hollis Market,HM-102,Austin North,US,Live,off,0.889,1007,0.82,0.933
+2026-11-15,Hollis Market,HM-102,Austin North,US,Live,off,0.895,919,0.843,0.921
+2026-11-16,Hollis Market,HM-102,Austin North,US,Live,off,0.892,832,0.81,0.926
+2026-11-17,Hollis Market,HM-102,Austin North,US,Live,off,0.886,853,0.825,0.926
+2026-11-18,Hollis Market,HM-102,Austin North,US,Live,off,0.882,850,0.818,0.937
+2026-11-19,Hollis Market,HM-102,Austin North,US,Live,off,0.886,847,0.824,0.929
+2026-11-20,Hollis Market,HM-102,Austin North,US,Live,off,0.9,861,0.808,0.924
+2026-11-21,Hollis Market,HM-102,Austin North,US,Live,off,0.884,992,0.823,0.925
+2026-11-22,Hollis Market,HM-102,Austin North,US,Live,off,0.892,926,0.828,0.918
+2026-11-23,Hollis Market,HM-102,Austin North,US,Live,off,0.893,865,0.822,0.925
+2026-11-24,Hollis Market,HM-102,Austin North,US,Live,off,0.878,871,0.83,0.935
+2026-11-25,Hollis Market,HM-102,Austin North,US,Live,off,0.89,844,0.816,0.919
+2026-11-26,Hollis Market,HM-102,Austin North,US,Live,off,0.9,339,0.844,0.931
+2026-11-27,Hollis Market,HM-102,Austin North,US,Live,off,0.874,918,0.828,0.929
+2026-11-28,Hollis Market,HM-102,Austin North,US,Live,off,0.887,978,0.834,0.935
+2026-11-29,Hollis Market,HM-102,Austin North,US,Live,off,0.889,940,0.814,0.923
+2026-11-30,Hollis Market,HM-102,Austin North,US,Live,off,0.883,804,0.828,0.935
+2026-12-01,Hollis Market,HM-102,Austin North,US,Live,off,0.894,810,0.826,0.939
+2026-12-02,Hollis Market,HM-102,Austin North,US,Live,off,0.89,804,0.821,0.944
+2026-12-03,Hollis Market,HM-102,Austin North,US,Live,off,0.878,826,0.82,0.92
+2026-12-04,Hollis Market,HM-102,Austin North,US,Live,off,0.897,830,0.813,0.93
+2026-12-05,Hollis Market,HM-102,Austin North,US,Live,off,0.895,982,0.829,0.929
+2026-12-06,Hollis Market,HM-102,Austin North,US,Live,off,0.898,932,0.843,0.931
+2026-11-09,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.932,925,0.813,0.924
+2026-11-10,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.923,921,0.824,0.935
+2026-11-11,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.921,918,0.817,0.944
+2026-11-12,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.91,943,0.827,0.939
+2026-11-13,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.925,944,0.832,0.924
+2026-11-14,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.915,1108,0.825,0.927
+2026-11-15,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.916,1002,0.826,0.934
+2026-11-16,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.91,933,0.816,0.931
+2026-11-17,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.912,935,0.822,0.925
+2026-11-18,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.916,929,0.819,0.937
+2026-11-19,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.93,945,0.83,0.933
+2026-11-20,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.904,874,0.819,0.936
+2026-11-21,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.908,1144,0.832,0.929
+2026-11-22,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.922,1058,0.838,0.938
+2026-11-23,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.932,938,0.807,0.927
+2026-11-24,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.925,963,0.827,0.923
+2026-11-25,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.905,924,0.824,0.93
+2026-11-26,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.9,385,0.826,0.922
+2026-11-27,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.923,1015,0.814,0.938
+2026-11-28,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.914,1071,0.813,0.934
+2026-11-29,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.911,966,0.827,0.92
+2026-11-30,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.928,890,0.826,0.931
+2026-12-01,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.929,887,0.818,0.935
+2026-12-02,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.921,927,0.826,0.928
+2026-12-03,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.922,944,0.823,0.933
+2026-12-04,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.923,928,0.828,0.926
+2026-12-05,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.933,1137,0.831,0.93
+2026-12-06,Hollis Market,HM-103,Dallas Uptown,US,Live,off,0.925,1029,0.831,0.929
+2026-11-09,Hollis Market,HM-104,Houston Heights,US,Live,off,0.884,774,0.81,0.933
+2026-11-10,Hollis Market,HM-104,Houston Heights,US,Live,off,0.884,732,0.816,0.924
+2026-11-11,Hollis Market,HM-104,Houston Heights,US,Live,off,0.867,737,0.822,0.923
+2026-11-12,Hollis Market,HM-104,Houston Heights,US,Live,off,0.89,757,0.827,0.932
+2026-11-13,Hollis Market,HM-104,Houston Heights,US,Live,off,0.888,753,0.821,0.927
+2026-11-14,Hollis Market,HM-104,Houston Heights,US,Live,off,0.884,853,0.831,0.933
+2026-11-15,Hollis Market,HM-104,Houston Heights,US,Live,off,0.864,807,0.848,0.927
+2026-11-16,Hollis Market,HM-104,Houston Heights,US,Live,off,0.875,716,0.837,0.922
+2026-11-17,Hollis Market,HM-104,Houston Heights,US,Live,off,0.887,743,0.829,0.934
+2026-11-18,Hollis Market,HM-104,Houston Heights,US,Live,off,0.866,730,0.818,0.932
+2026-11-19,Hollis Market,HM-104,Houston Heights,US,Live,off,0.879,711,0.828,0.934
+2026-11-20,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.888,710,0.828,0.928
+2026-11-21,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.87,843,0.824,0.928
+2026-11-22,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.893,811,0.835,0.938
+2026-11-23,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.884,726,0.814,0.92
+2026-11-24,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.882,725,0.825,0.94
+2026-11-25,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.855,740,0.796,0.921
+2026-11-26,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.824,300,0.803,0.906
+2026-11-27,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.808,780,0.79,0.895
+2026-11-28,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.771,804,0.774,0.886
+2026-11-29,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.759,781,0.782,0.865
+2026-11-30,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.716,742,0.756,0.86
+2026-12-01,Hollis Market,HM-104,Houston Heights,US,Renovation,on,0.697,753,0.748,0.84
+2026-12-02,Hollis Market,HM-104,Houston Heights,US,Renovation,off,0.68,727,0.722,0.816
+2026-12-03,Hollis Market,HM-104,Houston Heights,US,Renovation,off,0.654,713,0.705,0.808
+2026-12-04,Hollis Market,HM-104,Houston Heights,US,Renovation,off,0.615,749,0.682,0.789
+2026-12-05,Hollis Market,HM-104,Houston Heights,US,Renovation,off,0.601,859,0.671,0.776
+2026-12-06,Hollis Market,HM-104,Houston Heights,US,Renovation,off,0.57,801,0.66,0.759
+2026-11-09,Hollis Market,HM-105,Plano,US,Live,off,0.901,614,0.831,0.934
+2026-11-10,Hollis Market,HM-105,Plano,US,Live,off,0.901,606,0.817,0.935
+2026-11-11,Hollis Market,HM-105,Plano,US,Live,off,0.905,619,0.8,0.924
+2026-11-12,Hollis Market,HM-105,Plano,US,Live,off,0.899,628,0.831,0.937
+2026-11-13,Hollis Market,HM-105,Plano,US,Live,off,0.902,611,0.817,0.946
+2026-11-14,Hollis Market,HM-105,Plano,US,Live,off,0.905,772,0.83,0.927
+2026-11-15,Hollis Market,HM-105,Plano,US,Live,off,0.9,653,0.83,0.922
+2026-11-16,Hollis Market,HM-105,Plano,US,Live,off,0.906,639,0.82,0.934
+2026-11-17,Hollis Market,HM-105,Plano,US,Live,off,0.905,614,0.814,0.936
+2026-11-18,Hollis Market,HM-105,Plano,US,Live,off,0.916,644,0.825,0.936
+2026-11-19,Hollis Market,HM-105,Plano,US,Live,off,0.903,616,0.825,0.939
+2026-11-20,Hollis Market,HM-105,Plano,US,Live,off,0.897,656,0.828,0.922
+2026-11-21,Hollis Market,HM-105,Plano,US,Live,off,0.897,738,0.837,0.932
+2026-11-22,Hollis Market,HM-105,Plano,US,Live,off,0.9,695,0.843,0.933
+2026-11-23,Hollis Market,HM-105,Plano,US,Live,off,0.907,638,0.82,0.938
+2026-11-24,Hollis Market,HM-105,Plano,US,Live,off,0.897,619,0.814,0.925
+2026-11-25,Hollis Market,HM-105,Plano,US,Live,off,0.903,648,0.813,0.93
+2026-11-26,Hollis Market,HM-105,Plano,US,Live,off,0.915,257,0.829,0.928
+2026-11-27,Hollis Market,HM-105,Plano,US,Live,off,0.879,674,0.809,0.929
+2026-11-28,Hollis Market,HM-105,Plano,US,Live,off,0.891,744,0.836,0.929
+2026-11-29,Hollis Market,HM-105,Plano,US,Live,off,0.902,696,0.843,0.929
+2026-11-30,Hollis Market,HM-105,Plano,US,Live,off,0.903,646,0.822,0.919
+2026-12-01,Hollis Market,HM-105,Plano,US,Live,off,0.902,640,0.814,0.93
+2026-12-02,Hollis Market,HM-105,Plano,US,Live,off,0.897,591,0.802,0.93
+2026-12-03,Hollis Market,HM-105,Plano,US,Live,off,0.905,617,0.822,0.928
+2026-12-04,Hollis Market,HM-105,Plano,US,Live,off,0.902,617,0.828,0.909
+2026-12-05,Hollis Market,HM-105,Plano,US,Live,off,0.896,739,0.831,0.926
+2026-12-06,Hollis Market,HM-105,Plano,US,Live,off,0.919,690,0.838,0.926
+2026-11-09,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.873,683,0.829,0.925
+2026-11-10,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.866,667,0.822,0.94
+2026-11-11,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.869,687,0.811,0.936
+2026-11-12,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.868,699,0.818,0.929
+2026-11-13,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.869,678,0.811,0.934
+2026-11-14,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.848,813,0.827,0.95
+2026-11-15,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.866,740,0.815,0.924
+2026-11-16,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.878,715,0.814,0.933
+2026-11-17,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.861,694,0.82,0.926
+2026-11-18,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.869,671,0.832,0.939
+2026-11-19,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.878,693,0.824,0.937
+2026-11-20,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.877,669,0.831,0.929
+2026-11-21,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.882,800,0.833,0.934
+2026-11-22,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.856,740,0.835,0.925
+2026-11-23,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.867,678,0.83,0.92
+2026-11-24,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.867,685,0.816,0.935
+2026-11-25,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.875,692,0.835,0.94
+2026-11-26,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.879,284,0.831,0.928
+2026-11-27,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.849,754,0.825,0.927
+2026-11-28,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.879,819,0.813,0.919
+2026-11-29,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.858,746,0.827,0.943
+2026-11-30,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.875,690,0.829,0.923
+2026-12-01,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.858,695,0.82,0.924
+2026-12-02,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.871,675,0.818,0.929
+2026-12-03,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.88,668,0.822,0.937
+2026-12-04,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.869,694,0.827,0.93
+2026-12-05,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.872,807,0.822,0.93
+2026-12-06,Hollis Market,HM-106,San Antonio Alamo,US,Live,off,0.876,715,0.824,0.93
+2026-11-09,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.901,529,0.826,0.935
+2026-11-10,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.899,522,0.822,0.93
+2026-11-11,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.912,545,0.826,0.931
+2026-11-12,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.908,537,0.832,0.93
+2026-11-13,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.898,532,0.831,0.923
+2026-11-14,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.922,630,0.849,0.938
+2026-11-15,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.891,560,0.848,0.926
+2026-11-16,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.907,519,0.832,0.922
+2026-11-17,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.898,514,0.823,0.927
+2026-11-18,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.901,537,0.831,0.93
+2026-11-19,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.906,509,0.833,0.935
+2026-11-20,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.902,524,0.823,0.921
+2026-11-21,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.905,636,0.846,0.922
+2026-11-22,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.888,582,0.835,0.931
+2026-11-23,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.888,529,0.839,0.932
+2026-11-24,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.905,525,0.838,0.923
+2026-11-25,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.892,520,0.829,0.923
+2026-11-26,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.892,516,0.818,0.931
+2026-11-27,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.888,537,0.819,0.929
+2026-11-28,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.91,634,0.833,0.92
+2026-11-29,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.906,550,0.831,0.925
+2026-11-30,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.912,519,0.825,0.939
+2026-12-01,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.892,540,0.828,0.924
+2026-12-02,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.9,511,0.818,0.936
+2026-12-03,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.891,493,0.799,0.921
+2026-12-04,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.906,477,0.786,0.939
+2026-12-05,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.913,466,0.768,0.94
+2026-12-06,Kaasberg,KB-201,Amsterdam Centrum,NL,Live,off,0.893,489,0.783,0.926
+2026-11-09,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.902,447,0.826,0.926
+2026-11-10,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.898,456,0.818,0.934
+2026-11-11,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.889,437,0.824,0.923
+2026-11-12,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.874,465,0.834,0.933
+2026-11-13,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.901,452,0.845,0.937
+2026-11-14,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.889,523,0.837,0.932
+2026-11-15,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.885,495,0.832,0.932
+2026-11-16,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.893,480,0.827,0.929
+2026-11-17,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.893,472,0.82,0.936
+2026-11-18,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.902,486,0.844,0.925
+2026-11-19,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.882,480,0.829,0.94
+2026-11-20,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.899,469,0.834,0.93
+2026-11-21,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.902,563,0.831,0.928
+2026-11-22,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.902,557,0.846,0.92
+2026-11-23,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.889,475,0.827,0.927
+2026-11-24,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.884,473,0.835,0.931
+2026-11-25,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.898,469,0.834,0.938
+2026-11-26,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.891,477,0.82,0.92
+2026-11-27,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.891,467,0.831,0.929
+2026-11-28,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.901,591,0.838,0.926
+2026-11-29,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.888,553,0.857,0.923
+2026-11-30,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.872,489,0.838,0.93
+2026-12-01,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.887,483,0.822,0.925
+2026-12-02,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.875,473,0.808,0.935
+2026-12-03,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.897,465,0.798,0.914
+2026-12-04,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.893,441,0.789,0.934
+2026-12-05,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.885,447,0.754,0.919
+2026-12-06,Kaasberg,KB-202,Utrecht Station,NL,Live,off,0.89,456,0.774,0.918
+2026-11-09,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.917,368,0.821,0.933
+2026-11-10,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.911,369,0.824,0.928
+2026-11-11,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.921,363,0.818,0.931
+2026-11-12,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.91,377,0.825,0.924
+2026-11-13,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.918,370,0.835,0.924
+2026-11-14,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.922,472,0.828,0.926
+2026-11-15,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.923,401,0.84,0.93
+2026-11-16,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.905,375,0.816,0.925
+2026-11-17,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.917,370,0.827,0.927
+2026-11-18,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.895,374,0.821,0.925
+2026-11-19,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.901,374,0.826,0.931
+2026-11-20,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.894,380,0.818,0.923
+2026-11-21,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.919,452,0.836,0.917
+2026-11-22,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.9,396,0.836,0.914
+2026-11-23,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.91,378,0.831,0.93
+2026-11-24,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.908,382,0.83,0.931
+2026-11-25,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.91,380,0.834,0.936
+2026-11-26,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.905,376,0.832,0.926
+2026-11-27,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.912,383,0.83,0.923
+2026-11-28,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.924,451,0.836,0.921
+2026-11-29,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.91,440,0.827,0.935
+2026-11-30,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.914,377,0.828,0.926
+2026-12-01,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.918,384,0.81,0.936
+2026-12-02,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.908,364,0.81,0.93
+2026-12-03,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.9,346,0.803,0.928
+2026-12-04,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.906,333,0.772,0.919
+2026-12-05,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.919,330,0.758,0.926
+2026-12-06,Kaasberg,KB-203,Rotterdam Zuid,NL,Live,off,0.897,348,0.77,0.935
+2026-11-09,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.855,20,0.85,0.926
+2026-11-10,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.868,18,0.889,0.934
+2026-11-11,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.866,15,0.867,0.92
+2026-11-12,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.86,19,0.895,0.936
+2026-11-13,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.866,19,0.842,0.947
+2026-11-14,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.861,22,0.818,0.937
+2026-11-15,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.851,18,0.778,0.932
+2026-11-16,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.847,21,0.857,0.923
+2026-11-17,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.855,19,0.842,0.927
+2026-11-18,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.867,17,0.941,0.926
+2026-11-19,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.855,17,0.882,0.931
+2026-11-20,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.853,22,0.727,0.918
+2026-11-21,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.854,22,0.818,0.925
+2026-11-22,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.848,22,0.864,0.935
+2026-11-23,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.859,19,0.895,0.931
+2026-11-24,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.851,20,0.85,0.934
+2026-11-25,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.863,19,0.842,0.935
+2026-11-26,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.841,17,0.882,0.923
+2026-11-27,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.863,16,0.875,0.922
+2026-11-28,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.855,23,0.826,0.933
+2026-11-29,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.844,22,0.909,0.93
+2026-11-30,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.866,20,0.85,0.93
+2026-12-01,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.858,16,0.938,0.925
+2026-12-02,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.842,20,0.8,0.936
+2026-12-03,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.853,11,1.0,0.933
+2026-12-04,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.862,10,0.8,0.937
+2026-12-05,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.856,17,0.765,0.928
+2026-12-06,Kaasberg,KB-204,Haarlem Pilot,NL,Live,off,0.866,12,0.75,0.934

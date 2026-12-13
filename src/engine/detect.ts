@@ -1,0 +1,816 @@
+import { sameWeekdayOneWeekEarlier } from './calendar';
+import {
+  comparePositioning,
+  compareWalkPositioning,
+  mapHealthTrend,
+  poolSessions,
+  sameWeekdayBaseline,
+} from './compare';
+import { joinSessionsWithLogs } from './parse';
+import { deltaPp, formatPp, formatRatePct, rate } from './rates';
+import type {
+  AlertKind,
+  FilteredPack,
+  IssueRecord,
+  MetricVisibility,
+  RoleId,
+  SessionDaily,
+  WalkMetricRow,
+} from './types';
+import {
+  MAP_THRESHOLD,
+  RELEASE_GAP_PP,
+  RELEASE_REVIEW_MIN,
+  RELEASE_STORE_MIN,
+  RELEASE_WATCH_MIN,
+  SENSOR_RISE_PP,
+  WALK_CORROBORATE_MIN,
+  WEEKLY_WATCH_MIN_SESSIONS,
+  WEEKLY_WATCH_PP,
+} from './types';
+import {
+  assessAnomaly,
+  compareWalkKpis,
+  computeWalkKpis,
+  isTechnicalInterpretation,
+  walkKpiDisplayRows,
+} from './walkMetrics';
+
+const WALK_VISIBILITY: Record<
+  RoleId,
+  Record<string, MetricVisibility>
+> = {
+  ops: {
+    overall: 'primary',
+    walk100: 'supporting',
+    share: 'detail',
+    distance: 'detail',
+    duration: 'detail',
+    short: 'detail',
+    median_m: 'supporting',
+  },
+  mobile: {
+    overall: 'primary',
+    walk100: 'primary',
+    share: 'supporting',
+    distance: 'supporting',
+    duration: 'supporting',
+    short: 'supporting',
+    median_m: 'primary',
+  },
+  hollis_hq: {
+    overall: 'primary',
+    walk100: 'supporting',
+    share: 'detail',
+    distance: 'detail',
+    duration: 'detail',
+    short: 'hidden',
+    median_m: 'supporting',
+  },
+  kaasberg_hq: {
+    overall: 'primary',
+    walk100: 'supporting',
+    share: 'detail',
+    distance: 'detail',
+    duration: 'detail',
+    short: 'hidden',
+    median_m: 'supporting',
+  },
+};
+
+export function walkMetricsForRole(
+  cmp: ReturnType<typeof compareWalkKpis>,
+  role: RoleId,
+): WalkMetricRow[] {
+  const hideShort = role === 'hollis_hq' || role === 'kaasberg_hq';
+  const rows = walkKpiDisplayRows(cmp, { hideShort });
+  const vis = WALK_VISIBILITY[role];
+  return rows.map((r) => ({
+    ...r,
+    visibility: vis[r.id] ?? 'detail',
+  }));
+}
+
+function endReasonRate(
+  groups: ReturnType<typeof joinSessionsWithLogs>['groups'],
+  reason: string,
+): { count: number; sessions: number; rate: number | null } {
+  const sessions = groups.reduce((a, g) => a + g.sessions, 0);
+  const count = groups.reduce((a, g) => a + (g.endReasons[reason] ?? 0), 0);
+  return { count, sessions, rate: rate(count, sessions).rate };
+}
+
+function isLiveStoreDay(pack: FilteredPack, date: string, storeId: string): boolean {
+  const bi = pack.bi.find((b) => b.date === date && b.store_id === storeId);
+  return bi?.store_status === 'Live';
+}
+
+/** Find contiguous run of below-threshold map scores ending on lastDay. */
+function mapBreachRun(
+  pack: FilteredPack,
+  storeId: string,
+  lastDay: string,
+): { firstBelow: string; latestScore: number; scores: Array<{ date: string; score: number }> } | null {
+  const rows = pack.bi
+    .filter((b) => b.store_id === storeId && b.date <= lastDay)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (!rows.length) return null;
+  const latest = rows[0];
+  if (latest.date !== lastDay || latest.map_health_score >= MAP_THRESHOLD) return null;
+
+  let firstBelow = latest.date;
+  const scores: Array<{ date: string; score: number }> = [];
+  for (const r of rows) {
+    if (r.map_health_score < MAP_THRESHOLD) {
+      firstBelow = r.date;
+      scores.push({ date: r.date, score: r.map_health_score });
+    } else {
+      break;
+    }
+  }
+  scores.reverse();
+  return { firstBelow, latestScore: latest.map_health_score, scores };
+}
+
+function recheckStatus(
+  pack: FilteredPack,
+  storeId: string,
+  lastDay: string,
+): { dueDate: string | null; overdue: boolean; planned: boolean; details: string } {
+  const dueEvent = pack.events.find(
+    (e) =>
+      e.store_id === storeId &&
+      (e.type === 'map_recheck_due' || /recheck due/i.test(e.title + e.details)),
+  );
+  // Nov 20 renovation supplies planned Dec 4 check
+  const reno = pack.events.find(
+    (e) => e.store_id === storeId && e.type === 'renovation_start',
+  );
+  let dueDate: string | null = null;
+  if (dueEvent) {
+    dueDate = dueEvent.date;
+  } else if (reno && /Dec 4|2026-12-04/i.test(reno.details)) {
+    dueDate = '2026-12-04';
+  }
+  if (!dueDate) return { dueDate: null, overdue: false, planned: false, details: '' };
+
+  const incomplete =
+    dueEvent?.details.toLowerCase().includes('not done') ||
+    pack.events.some(
+      (e) =>
+        e.store_id === storeId &&
+        e.type === 'map_recheck_due' &&
+        /not done/i.test(e.details),
+    );
+
+  const overdue = lastDay >= dueDate && incomplete;
+  const planned = lastDay < dueDate;
+  return {
+    dueDate,
+    overdue,
+    planned,
+    details: dueEvent?.details ?? reno?.details ?? '',
+  };
+}
+
+export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
+  const lastDay = pack.lastCompleteDay;
+  if (!lastDay) return [];
+  const issues: IssueRecord[] = [];
+
+  for (const store of pack.stores) {
+    const breach = mapBreachRun(pack, store.store_id, lastDay);
+    if (!breach) continue;
+
+    const biLatest = pack.bi.find(
+      (b) => b.date === lastDay && b.store_id === store.store_id,
+    )!;
+    const priorWeekday = sameWeekdayOneWeekEarlier(lastDay);
+    const pos = sameWeekdayBaseline(
+      pack,
+      lastDay,
+      (r) => r.store_id === store.store_id,
+    );
+    const posCmp = comparePositioning(pos.current, pos.baseline, pos.label);
+
+    const peers = pack.sessions.filter(
+      (r) =>
+        r.date === lastDay &&
+        r.customer === store.customer &&
+        r.store_id !== store.store_id,
+    );
+    const peerPool = poolSessions(peers);
+    const peerRate = rate(peerPool.positioned, peerPool.sessions);
+
+    const recheck = recheckStatus(pack, store.store_id, lastDay);
+    const alertKinds: AlertKind[] = ['map_health', 'positioning_degradation'];
+    if (recheck.overdue) alertKinds.push('recheck_overdue');
+
+    const modeOffDuringReno =
+      biLatest.store_status === 'Renovation' && biLatest.renovation_mode === 'off';
+
+    const trend = mapHealthTrend(pack, store.store_id, lastDay);
+    const priorBi = pack.bi.find(
+      (b) => b.date === priorWeekday && b.store_id === store.store_id,
+    );
+
+    const walkKpiCmp = compareWalkKpis(
+      computeWalkKpis(pos.current),
+      computeWalkKpis(pos.baseline),
+    );
+    const assessment = assessAnomaly(walkKpiCmp);
+
+    issues.push({
+      id: `store_health:${store.store_id}`,
+      kind: 'store_health',
+      urgency: 'action',
+      owner: 'ops',
+      customer: store.customer,
+      storeId: store.store_id,
+      storeName: store.store_name,
+      headline: `${store.store_name} map health needs attention`,
+      summary: `Map health ${breach.latestScore.toFixed(3)} (below ${MAP_THRESHOLD}). First below threshold on ${breach.firstBelow}. ${
+        recheck.overdue
+          ? `Map recheck due ${recheck.dueDate} is overdue.`
+          : recheck.planned
+            ? `Map recheck planned for ${recheck.dueDate}.`
+            : ''
+      }${modeOffDuringReno ? ' Renovation mode is off during remodel.' : ''} Positioning ${formatRatePct(walkKpiCmp.current.overallPositioning)} (${formatPp(walkKpiCmp.overallDeltaPp)}); ≥100 m ${formatRatePct(walkKpiCmp.current.walk100Positioning)} (${formatPp(walkKpiCmp.walk100DeltaPp)}).`,
+      firstSeen: breach.firstBelow,
+      alertKinds,
+      linkedIssueIds: [],
+      evidence: {
+        labels: [
+          `Map ${breach.latestScore.toFixed(3)} vs threshold ${MAP_THRESHOLD}`,
+          `First below on ${breach.firstBelow}`,
+          `Status ${biLatest.store_status}, mode ${biLatest.renovation_mode}`,
+          posCmp.deltaPp !== null
+            ? `Positioning ${formatRatePct(posCmp.current.rate)} (${formatPp(posCmp.deltaPp)} ${pos.label})`
+            : 'Positioning comparison unavailable',
+          `≥100 m positioning ${formatRatePct(walkKpiCmp.current.walk100Positioning)} (${formatPp(walkKpiCmp.walk100DeltaPp)})`,
+          peerRate.rate !== null
+            ? `Peer stores ${formatRatePct(peerRate.rate)} on ${lastDay}`
+            : 'No peer data',
+          `Walk assessment: ${assessment.label}`,
+        ],
+        counts: {
+          map_health: breach.latestScore,
+          first_below: breach.firstBelow,
+          positioned: posCmp.current.numerator,
+          sessions: posCmp.current.denominator,
+          prior_positioned: posCmp.baseline.numerator,
+          prior_sessions: posCmp.baseline.denominator,
+          peer_positioned: peerPool.positioned,
+          peer_sessions: peerPool.sessions,
+          prior_map: priorBi?.map_health_score ?? null,
+          walk100_delta_pp: walkKpiCmp.walk100DeltaPp,
+          mix_explained_pp: assessment.mix.mixExplainedPp,
+          residual_pp: assessment.mix.residualPp,
+        },
+        comparisonLabel: pos.label,
+        chart: {
+          kind: 'map_trend',
+          points: trend.map((t) => ({ label: t.date, value: t.score })),
+        },
+        uncertainty: [
+          'Decline may have begun before the observed mode change.',
+          'Data does not establish who changed renovation mode or why.',
+          'Map threshold is absolute; walk KPIs explain positioning context, not map score.',
+          assessment.mix.note,
+        ],
+        sources: ['bi_store_daily.csv', 'sessions_daily.csv', 'context_events.csv'],
+        nextCheck: recheck.overdue
+          ? 'Confirm remodel status and arrange the overdue map recheck.'
+          : 'Confirm remodel and protective mode with Ops; verify map health trajectory.',
+        assessment: {
+          interpretation: assessment.interpretation,
+          label: assessment.label,
+          summary: assessment.summary,
+          overallTrend: assessment.overallTrend,
+          walk100Trend: assessment.walk100Trend,
+          behaviorTrend: assessment.behaviorTrend,
+          expectedOverall: assessment.mix.expectedOverall,
+          mixExplainedPp: assessment.mix.mixExplainedPp,
+          residualPp: assessment.mix.residualPp,
+        },
+        walkMetrics: walkMetricsForRole(walkKpiCmp, 'ops'),
+      },
+    });
+  }
+
+  return issues;
+}
+
+interface VersionPair {
+  customer: string;
+  bundle_id: string;
+  platform: string;
+  app_name: string;
+  app_version: string;
+  sdk_version: string;
+  firstSeen: string;
+}
+
+function versionKey(v: {
+  customer: string;
+  bundle_id: string;
+  platform: string;
+  app_version: string;
+  sdk_version: string;
+}): string {
+  return `${v.customer}|${v.bundle_id}|${v.platform}|${v.app_version}|${v.sdk_version}`;
+}
+
+function discoverNewVersions(pack: FilteredPack, openingDay: string): VersionPair[] {
+  const firstSeen = new Map<string, VersionPair>();
+  const sorted = [...pack.sessions].sort((a, b) => a.date.localeCompare(b.date));
+  for (const s of sorted) {
+    const key = versionKey(s);
+    if (!firstSeen.has(key)) {
+      firstSeen.set(key, {
+        customer: s.customer,
+        bundle_id: s.bundle_id,
+        platform: s.platform,
+        app_name: s.app_name,
+        app_version: s.app_version,
+        sdk_version: s.sdk_version,
+        firstSeen: s.date,
+      });
+    }
+  }
+  return [...firstSeen.values()].filter((v) => v.firstSeen > openingDay);
+}
+
+function priorVersionFor(
+  pack: FilteredPack,
+  neu: VersionPair,
+  windowDates: string[],
+): VersionPair | null {
+  const dateSet = new Set(windowDates);
+  const volumes = new Map<string, { pair: VersionPair; sessions: number }>();
+  for (const s of pack.sessions) {
+    if (!dateSet.has(s.date)) continue;
+    if (s.customer !== neu.customer || s.bundle_id !== neu.bundle_id || s.platform !== neu.platform)
+      continue;
+    if (s.app_version === neu.app_version && s.sdk_version === neu.sdk_version) continue;
+    const key = versionKey(s);
+    const cur = volumes.get(key) ?? {
+      pair: {
+        customer: s.customer,
+        bundle_id: s.bundle_id,
+        platform: s.platform,
+        app_name: s.app_name,
+        app_version: s.app_version,
+        sdk_version: s.sdk_version,
+        firstSeen: s.date,
+      },
+      sessions: 0,
+    };
+    cur.sessions += s.sessions;
+    volumes.set(key, cur);
+  }
+  let best: { pair: VersionPair; sessions: number } | null = null;
+  for (const v of volumes.values()) {
+    if (!best || v.sessions > best.sessions) best = v;
+  }
+  return best?.pair ?? null;
+}
+
+function filterVersion(
+  rows: SessionDaily[],
+  v: VersionPair,
+  dates: Set<string>,
+  liveOnly: (date: string, storeId: string) => boolean,
+): SessionDaily[] {
+  return rows.filter(
+    (r) =>
+      dates.has(r.date) &&
+      r.customer === v.customer &&
+      r.bundle_id === v.bundle_id &&
+      r.platform === v.platform &&
+      r.app_version === v.app_version &&
+      r.sdk_version === v.sdk_version &&
+      liveOnly(r.date, r.store_id),
+  );
+}
+
+export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
+  const lastDay = pack.lastCompleteDay;
+  if (!lastDay) return [];
+  const openingDay = [...new Set(pack.sessions.map((s) => s.date))].sort()[0] ?? '2026-11-09';
+  // Use absolute pack opening from known dataset start when filtered
+  const datasetOpen = '2026-11-08'; // first-seen after opening dataset day
+  const newVersions = discoverNewVersions(pack, datasetOpen);
+  const issues: IssueRecord[] = [];
+  const { groups } = joinSessionsWithLogs(pack.sessions, pack.logs);
+
+  for (const neu of newVersions) {
+    const windowStart = neu.firstSeen;
+    const windowEnd = (() => {
+      // first seven days of rollout inclusive
+      const d = new Date(neu.firstSeen + 'T12:00:00');
+      d.setDate(d.getDate() + 6);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    })();
+    const end = windowEnd < lastDay ? windowEnd : lastDay;
+    const windowDates = [
+      ...new Set(
+        pack.sessions
+          .map((s) => s.date)
+          .filter((d) => d >= windowStart && d <= end),
+      ),
+    ].sort();
+    if (!windowDates.length) continue;
+
+    const prior = priorVersionFor(pack, neu, windowDates);
+    if (!prior) continue;
+
+    const dateSet = new Set(windowDates);
+    const liveOnly = (date: string, storeId: string) => isLiveStoreDay(pack, date, storeId);
+
+    const newRows = filterVersion(pack.sessions, neu, dateSet, liveOnly);
+    const oldRows = filterVersion(pack.sessions, prior, dateSet, liveOnly);
+    const newPool = poolSessions(newRows);
+    const oldPool = poolSessions(oldRows);
+    const newRate = rate(newPool.positioned, newPool.sessions);
+    const oldRate = rate(oldPool.positioned, oldPool.sessions);
+    const gap = deltaPp(newRate.rate, oldRate.rate);
+    if (gap === null) continue;
+
+    const walkCmp = compareWalkPositioning(
+      newRows,
+      oldRows,
+      'vs. previous app version',
+      WALK_CORROBORATE_MIN,
+    );
+
+    const newGroups = groups.filter(
+      (g) =>
+        dateSet.has(g.date) &&
+        g.customer === neu.customer &&
+        g.bundle_id === neu.bundle_id &&
+        g.platform === neu.platform &&
+        g.app_version === neu.app_version &&
+        g.sdk_version === neu.sdk_version &&
+        liveOnly(g.date, g.store_id),
+    );
+    const oldGroups = groups.filter(
+      (g) =>
+        dateSet.has(g.date) &&
+        g.customer === prior.customer &&
+        g.bundle_id === prior.bundle_id &&
+        g.platform === prior.platform &&
+        g.app_version === prior.app_version &&
+        g.sdk_version === prior.sdk_version &&
+        liveOnly(g.date, g.store_id),
+    );
+    const newSensor = endReasonRate(newGroups, 'SENSORS_FAILED_TO_RESTART');
+    const oldSensor = endReasonRate(oldGroups, 'SENSORS_FAILED_TO_RESTART');
+    const sensorRisePp = deltaPp(newSensor.rate, oldSensor.rate);
+
+    const storeIds = [...new Set(newRows.map((r) => r.store_id))];
+    const confirmingStores: string[] = [];
+    for (const storeId of storeIds) {
+      const ns = poolSessions(newRows.filter((r) => r.store_id === storeId));
+      const os = poolSessions(oldRows.filter((r) => r.store_id === storeId));
+      if (ns.sessions < RELEASE_STORE_MIN || os.sessions < RELEASE_STORE_MIN) continue;
+      const g = deltaPp(
+        rate(ns.positioned, ns.sessions).rate,
+        rate(os.positioned, os.sessions).rate,
+      );
+      if (g !== null && g <= -RELEASE_GAP_PP) confirmingStores.push(storeId);
+    }
+
+    const datesWithBoth = windowDates.filter((d) => {
+      const n = newRows.filter((r) => r.date === d);
+      const o = oldRows.filter((r) => r.date === d);
+      if (!n.length || !o.length) return false;
+      const g = deltaPp(
+        rate(poolSessions(n).positioned, poolSessions(n).sessions).rate,
+        rate(poolSessions(o).positioned, poolSessions(o).sessions).rate,
+      );
+      return g !== null && g <= -RELEASE_GAP_PP;
+    });
+
+    const walkOk =
+      walkCmp.deltaPp !== null &&
+      walkCmp.deltaPp <= -RELEASE_GAP_PP &&
+      walkCmp.sampleAdequate;
+    const sensorOk =
+      sensorRisePp !== null && sensorRisePp >= SENSOR_RISE_PP;
+
+    const walkKpiCmp = compareWalkKpis(computeWalkKpis(newRows), computeWalkKpis(oldRows));
+    const assessment = assessAnomaly(walkKpiCmp);
+    const technical = isTechnicalInterpretation(assessment.interpretation);
+
+    // Review requires classic corroboration plus a technical (not usage-only) walk assessment.
+    const meetsWatch =
+      newPool.sessions >= RELEASE_WATCH_MIN &&
+      oldPool.sessions >= RELEASE_WATCH_MIN &&
+      gap <= -RELEASE_GAP_PP;
+
+    const meetsReview =
+      newPool.sessions >= RELEASE_REVIEW_MIN &&
+      oldPool.sessions >= RELEASE_REVIEW_MIN &&
+      gap <= -RELEASE_GAP_PP &&
+      datesWithBoth.length >= 2 &&
+      confirmingStores.length >= 2 &&
+      (walkOk || sensorOk) &&
+      technical;
+
+    if (!meetsWatch && !meetsReview) continue;
+
+    const urgency = meetsReview ? 'action' : 'watch';
+    const newTimeout = endReasonRate(newGroups, 'NO_POSITION_TIMEOUT');
+    const oldTimeout = endReasonRate(oldGroups, 'NO_POSITION_TIMEOUT');
+
+    const mixLabel =
+      assessment.mix.mixExplainedPp !== null && assessment.mix.residualPp !== null
+        ? `Mix-adjusted expectation ${formatRatePct(assessment.mix.expectedOverall)} (mix explains ${formatPp(assessment.mix.mixExplainedPp)}; residual ${formatPp(assessment.mix.residualPp)})`
+        : 'Mix adjustment unavailable';
+
+    issues.push({
+      id: `release:${neu.customer}|${neu.bundle_id}|${neu.platform}|${neu.app_version}`,
+      kind: 'release_review',
+      urgency,
+      owner: 'mobile',
+      customer: neu.customer,
+      bundleId: neu.bundle_id,
+      platform: neu.platform,
+      appName: neu.app_name,
+      headline: `${neu.app_name} ${neu.platform} ${neu.app_version} needs ${
+        meetsReview ? 'review' : 'watch'
+      }`,
+      summary: `Positioning ${formatRatePct(newRate.rate)} vs ${formatRatePct(oldRate.rate)} on prior ${prior.app_version} (${formatPp(gap)}) over ${windowStart}–${end}. ≥100 m ${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)}. ${assessment.label}.`,
+      firstSeen: neu.firstSeen,
+      alertKinds: meetsReview
+        ? ['release_regression', 'positioning_degradation']
+        : ['release_regression'],
+      linkedIssueIds: [],
+      evidence: {
+        labels: [
+          `Window ${windowStart} → ${end}`,
+          `New ${neu.app_version}/${neu.sdk_version}: ${newPool.positioned}/${newPool.sessions} (${formatRatePct(newRate.rate)})`,
+          `Prior ${prior.app_version}/${prior.sdk_version}: ${oldPool.positioned}/${oldPool.sessions} (${formatRatePct(oldRate.rate)})`,
+          `≥100 m positioning ${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)} (${formatPp(walkKpiCmp.walk100DeltaPp)})`,
+          `Short-session positioning ${formatRatePct(walkKpiCmp.current.shortPositioning)} vs ${formatRatePct(walkKpiCmp.baseline.shortPositioning)}`,
+          `Avg walk ${walkKpiCmp.current.avgWalkDistanceM?.toFixed(0) ?? 'n/a'} m vs ${walkKpiCmp.baseline.avgWalkDistanceM?.toFixed(0) ?? 'n/a'} m; duration ${walkKpiCmp.current.avgSessionDurationMin?.toFixed(1) ?? 'n/a'} vs ${walkKpiCmp.baseline.avgSessionDurationMin?.toFixed(1) ?? 'n/a'} min`,
+          mixLabel,
+          `SENSORS_FAILED_TO_RESTART ${formatRatePct(newSensor.rate)} vs ${formatRatePct(oldSensor.rate)}`,
+          `Confirming stores: ${confirmingStores.join(', ') || 'none'}`,
+          `Assessment: ${assessment.label}`,
+        ],
+        counts: {
+          new_positioned: newPool.positioned,
+          new_sessions: newPool.sessions,
+          old_positioned: oldPool.positioned,
+          old_sessions: oldPool.sessions,
+          gap_pp: gap,
+          walk_new: walkCmp.current.numerator,
+          walk_new_den: walkCmp.current.denominator,
+          walk_old: walkCmp.baseline.numerator,
+          walk_old_den: walkCmp.baseline.denominator,
+          walk100_delta_pp: walkKpiCmp.walk100DeltaPp,
+          short_delta_pp: walkKpiCmp.shortDeltaPp,
+          avg_distance_delta_pct: walkKpiCmp.avgDistanceDeltaPct,
+          avg_duration_delta_pct: walkKpiCmp.avgDurationDeltaPct,
+          mix_explained_pp: assessment.mix.mixExplainedPp,
+          residual_pp: assessment.mix.residualPp,
+          expected_overall: assessment.mix.expectedOverall,
+          sensor_new: newSensor.count,
+          sensor_old: oldSensor.count,
+          timeout_new: newTimeout.count,
+          timeout_old: oldTimeout.count,
+          confirming_stores: confirmingStores.length,
+          confirming_dates: datesWithBoth.length,
+        },
+        comparisonLabel: 'vs. previous app version',
+        chart: {
+          kind: 'version_compare',
+          points: [
+            {
+              label: `${neu.app_version}`,
+              value: newRate.rate !== null ? newRate.rate * 100 : null,
+              series: 'new',
+            },
+            {
+              label: `${prior.app_version}`,
+              value: oldRate.rate !== null ? oldRate.rate * 100 : null,
+              series: 'prior',
+            },
+            {
+              label: `${neu.app_version} ≥100m`,
+              value:
+                walkKpiCmp.current.walk100Positioning !== null
+                  ? walkKpiCmp.current.walk100Positioning * 100
+                  : null,
+              series: 'new_walk',
+            },
+            {
+              label: `${prior.app_version} ≥100m`,
+              value:
+                walkKpiCmp.baseline.walk100Positioning !== null
+                  ? walkKpiCmp.baseline.walk100Positioning * 100
+                  : null,
+              series: 'prior_walk',
+            },
+          ],
+        },
+        uncertainty: [
+          'Avoid attributing every failure to the update.',
+          'Shorter sessions and walks could be consequences of failures or abandonment; aggregates cannot establish causality.',
+          '≥100 m positioning is success among sessions that eventually walked 100 m — not time-to-fix within 100 m.',
+          assessment.mix.note,
+        ],
+        sources: [
+          'sessions_daily.csv',
+          'sdk_session_end_logs.jsonl',
+          'bi_store_daily.csv',
+          'context_events.csv',
+        ],
+        nextCheck:
+          'Ask the release owner to assess holding further expansion. Reproduce pause/resume on both builds and investigate sensor restart behavior.',
+        assessment: {
+          interpretation: assessment.interpretation,
+          label: assessment.label,
+          summary: assessment.summary,
+          overallTrend: assessment.overallTrend,
+          walk100Trend: assessment.walk100Trend,
+          behaviorTrend: assessment.behaviorTrend,
+          expectedOverall: assessment.mix.expectedOverall,
+          mixExplainedPp: assessment.mix.mixExplainedPp,
+          residualPp: assessment.mix.residualPp,
+        },
+        walkMetrics: walkMetricsForRole(walkKpiCmp, 'mobile'),
+      },
+    });
+
+    void openingDay;
+  }
+
+  return issues;
+}
+
+export interface StoreWatchResult {
+  storeId: string;
+  storeName: string;
+  customer: string;
+  eligible: boolean;
+  lowVolume: boolean;
+  deltaPp: number | null;
+  comparisonLabel: string;
+  currentSessions: number;
+  baselineSessions: number;
+  meetsThreshold: boolean;
+}
+
+export function detectWeeklyWatches(pack: FilteredPack): {
+  watches: IssueRecord[];
+  storeResults: StoreWatchResult[];
+} {
+  const lastDay = pack.lastCompleteDay;
+  if (!lastDay) return { watches: [], storeResults: [] };
+
+  const storeResults: StoreWatchResult[] = [];
+  const watches: IssueRecord[] = [];
+
+  for (const store of pack.stores) {
+    const { current, baseline, label } = sameWeekdayBaseline(
+      pack,
+      lastDay,
+      (r) => r.store_id === store.store_id,
+    );
+    const cmp = comparePositioning(current, baseline, label, WEEKLY_WATCH_MIN_SESSIONS);
+    const lowVolume = cmp.current.denominator < WEEKLY_WATCH_MIN_SESSIONS;
+    const eligible = !lowVolume && cmp.baseline.denominator >= WEEKLY_WATCH_MIN_SESSIONS;
+    const meets =
+      eligible &&
+      cmp.deltaPp !== null &&
+      cmp.deltaPp <= -WEEKLY_WATCH_PP;
+
+    storeResults.push({
+      storeId: store.store_id,
+      storeName: store.store_name,
+      customer: store.customer,
+      eligible,
+      lowVolume,
+      deltaPp: cmp.deltaPp,
+      comparisonLabel: label,
+      currentSessions: cmp.current.denominator,
+      baselineSessions: cmp.baseline.denominator,
+      meetsThreshold: meets,
+    });
+
+    if (!meets) continue;
+
+    watches.push({
+      id: `weekly_watch:${store.store_id}`,
+      kind: 'weekly_watch',
+      urgency: 'watch',
+      owner: 'ops',
+      customer: store.customer,
+      storeId: store.store_id,
+      storeName: store.store_name,
+      headline: `${store.store_name} weekly positioning watch`,
+      summary: `Positioning down ${formatPp(cmp.deltaPp)} ${label} (${formatRatePct(cmp.current.rate)} vs ${formatRatePct(cmp.baseline.rate)}).`,
+      firstSeen: lastDay,
+      alertKinds: ['positioning_degradation'],
+      linkedIssueIds: [],
+      evidence: {
+        labels: [
+          `${formatRatePct(cmp.current.rate)} on ${lastDay}`,
+          `${formatRatePct(cmp.baseline.rate)} on ${sameWeekdayOneWeekEarlier(lastDay)}`,
+          `Sessions ${cmp.current.denominator} vs ${cmp.baseline.denominator}`,
+        ],
+        counts: {
+          positioned: cmp.current.numerator,
+          sessions: cmp.current.denominator,
+          prior_positioned: cmp.baseline.numerator,
+          prior_sessions: cmp.baseline.denominator,
+          delta_pp: cmp.deltaPp,
+        },
+        comparisonLabel: label,
+        uncertainty: [
+          'Watch signal alone does not create an urgent action.',
+          'Check platform/app mix and ≥100m walk rates before inferring cause.',
+        ],
+        sources: ['sessions_daily.csv'],
+        nextCheck: 'Review store positioning trend and related map or release issues.',
+      },
+    });
+  }
+
+  return { watches, storeResults };
+}
+
+export function linkAndRankIssues(
+  storeIssues: IssueRecord[],
+  releaseIssues: IssueRecord[],
+  watches: IssueRecord[],
+  roleOwner: 'ops' | 'mobile' | 'hq',
+): { ranked: IssueRecord[]; overflowCount: number } {
+  // Dedupe weekly watches under store health for same store
+  const storeHealthIds = new Set(storeIssues.map((i) => i.storeId));
+  const filteredWatches = watches.filter((w) => !storeHealthIds.has(w.storeId));
+
+  // Link release issues that touch same customer as store issues
+  for (const s of storeIssues) {
+    for (const r of releaseIssues) {
+      if (r.customer === s.customer) {
+        if (!s.linkedIssueIds.includes(r.id)) s.linkedIssueIds.push(r.id);
+        if (!r.linkedIssueIds.includes(s.id)) r.linkedIssueIds.push(s.id);
+      }
+    }
+  }
+
+  const all = [...storeIssues, ...releaseIssues, ...filteredWatches];
+
+  // Owned actions → other-team actions → watch items; ties by id.
+  const rankBucket = (i: IssueRecord) => {
+    const isWatch = i.urgency === 'watch' || i.kind === 'weekly_watch';
+    if (isWatch) return 2;
+    if (roleOwner === 'hq') return 0;
+    const owned =
+      roleOwner === 'ops' ? i.owner === 'ops' : i.owner === 'mobile';
+    return owned ? 0 : 1;
+  };
+
+  all.sort((a, b) => {
+    const bucket = rankBucket(a) - rankBucket(b);
+    if (bucket !== 0) return bucket;
+    return a.id.localeCompare(b.id);
+  });
+
+  const ranked = all.slice(0, 3);
+  return { ranked, overflowCount: Math.max(0, all.length - 3) };
+}
+
+export function classifyVolumeSignal(
+  currentSessions: number,
+  baselineSameWeekday: number,
+  adjacentDaySessions: number | null,
+  isAssociateApp: boolean,
+): AlertKind {
+  if (baselineSameWeekday < 30 && currentSessions < 30) return 'insufficient_evidence';
+  const vsWeek =
+    baselineSameWeekday > 0
+      ? ((currentSessions - baselineSameWeekday) / baselineSameWeekday) * 100
+      : null;
+  // Sat→Sun associate drop vs adjacent day is expected when same-weekday is stable
+  if (
+    isAssociateApp &&
+    adjacentDaySessions !== null &&
+    adjacentDaySessions > 0 &&
+    currentSessions < adjacentDaySessions * 0.85 &&
+    vsWeek !== null &&
+    Math.abs(vsWeek) < 10
+  ) {
+    return 'expected_usage';
+  }
+  if (vsWeek !== null && Math.abs(vsWeek) < 15) return 'expected_usage';
+  if (vsWeek !== null && Math.abs(vsWeek) >= 25) return 'unusual_traffic';
+  return 'expected_usage';
+}

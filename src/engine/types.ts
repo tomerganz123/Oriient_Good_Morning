@@ -1,0 +1,273 @@
+export type DayKind = 'weekday' | 'saturday' | 'sunday' | 'weekend';
+
+export type RoleId = 'ops' | 'mobile' | 'hollis_hq' | 'kaasberg_hq';
+
+export type IssueOwner = 'ops' | 'mobile';
+
+export type AlertKind =
+  | 'expected_usage'
+  | 'unusual_traffic'
+  | 'positioning_degradation'
+  | 'release_regression'
+  | 'insufficient_evidence'
+  | 'map_health'
+  | 'recheck_overdue';
+
+export type IssueKind = 'store_health' | 'release_review' | 'weekly_watch';
+
+export type IssueUrgency = 'action' | 'watch';
+
+export interface Store {
+  customer: string;
+  store_id: string;
+  store_name: string;
+  country: string;
+}
+
+export interface BiStoreDay {
+  date: string;
+  customer: string;
+  store_id: string;
+  store_name: string;
+  country: string;
+  store_status: 'Live' | 'Renovation';
+  renovation_mode: 'on' | 'off';
+  map_health_score: number;
+  sessions: number;
+  positioning_rate: number;
+  blue_dot_availability_p50: number;
+}
+
+export interface SessionDaily {
+  date: string;
+  customer: string;
+  store_id: string;
+  app_name: string;
+  bundle_id: string;
+  platform: string;
+  app_version: string;
+  sdk_version: string;
+  sessions: number;
+  unique_devices: number;
+  positioned_sessions: number;
+  sessions_walked_100m: number;
+  positioned_sessions_walked_100m: number;
+  avg_walk_distance_m: number;
+  avg_session_duration_min: number;
+  median_meters_to_position: number;
+}
+
+export interface SdkLogRow {
+  date: string;
+  level: string;
+  service: string;
+  event: string;
+  customer: string;
+  store_id: string;
+  bundle_id: string;
+  platform: string;
+  app_version: string;
+  sdk_version: string;
+  end_reason: string;
+  count: number;
+}
+
+export interface ContextEvent {
+  date: string;
+  customer: string;
+  store_id: string;
+  type: string;
+  title: string;
+  details: string;
+}
+
+export interface RateResult {
+  numerator: number;
+  denominator: number;
+  rate: number | null;
+}
+
+export interface ComparisonResult {
+  current: RateResult;
+  baseline: RateResult;
+  deltaPp: number | null;
+  deltaPct: number | null;
+  currentPeriod: { start: string; end: string };
+  baselinePeriod: { start: string; end: string };
+  comparisonLabel: string;
+  calendarClass: DayKind | 'mixed';
+  sampleAdequate: boolean;
+}
+
+export interface VolumeComparison {
+  currentSessions: number;
+  baselineSessions: number;
+  deltaPct: number | null;
+  currentPeriod: { start: string; end: string };
+  baselinePeriod: { start: string; end: string };
+  comparisonLabel: string;
+  alertKind: AlertKind;
+}
+
+export interface DataPack {
+  stores: Store[];
+  bi: BiStoreDay[];
+  sessions: SessionDaily[];
+  logs: SdkLogRow[];
+  events: ContextEvent[];
+}
+
+export interface FilteredPack extends DataPack {
+  morning: string;
+  lastCompleteDay: string | null;
+}
+
+export type MetricVisibility = 'primary' | 'supporting' | 'detail' | 'hidden';
+
+export interface WalkMetricRow {
+  id: string;
+  label: string;
+  current: string;
+  baseline: string;
+  delta: string;
+  visibility: MetricVisibility;
+}
+
+export interface IssueEvidence {
+  labels: string[];
+  counts: Record<string, string | number | null>;
+  comparisonLabel?: string;
+  chart?: {
+    kind: 'map_trend' | 'version_compare';
+    points: Array<{ label: string; value: number | null; series?: string }>;
+  };
+  uncertainty: string[];
+  sources: string[];
+  nextCheck: string;
+  /** Behavior vs technical assessment from walk/duration KPIs. */
+  assessment?: {
+    interpretation: string;
+    label: string;
+    summary: string;
+    overallTrend: string;
+    walk100Trend: string;
+    behaviorTrend: string;
+    expectedOverall: number | null;
+    mixExplainedPp: number | null;
+    residualPp: number | null;
+  };
+  walkMetrics?: WalkMetricRow[];
+}
+
+export interface IssueRecord {
+  id: string;
+  kind: IssueKind;
+  urgency: IssueUrgency;
+  owner: IssueOwner;
+  customer: string;
+  storeId?: string;
+  storeName?: string;
+  bundleId?: string;
+  platform?: string;
+  appName?: string;
+  headline: string;
+  summary: string;
+  firstSeen: string;
+  alertKinds: AlertKind[];
+  evidence: IssueEvidence;
+  linkedIssueIds: string[];
+}
+
+export interface KpiTile {
+  id: string;
+  label: string;
+  value: string;
+  target: string;
+  comparisonLabel: string;
+  methodology: string;
+  tone: 'ok' | 'watch' | 'action' | 'neutral';
+  detail?: string;
+}
+
+export interface WeekendHighlight {
+  kind: 'new' | 'deteriorated' | 'recovered' | 'adoption' | 'outstanding';
+  title: string;
+  detail: string;
+  issueId?: string;
+}
+
+export interface WeekendSummary {
+  saturday: string;
+  sunday: string;
+  prevSaturday: string;
+  prevSunday: string;
+  satVsPrev: ComparisonResult | null;
+  sunVsPrev: ComparisonResult | null;
+  weekendVsPrev: ComparisonResult | null;
+  highlights: WeekendHighlight[];
+}
+
+export interface FactPacket {
+  issueId: string;
+  role: RoleId;
+  customerScope: string | null;
+  morning: string;
+  facts: Array<{ id: string; text: string }>;
+  baselines: Array<{ id: string; label: string; value: string }>;
+  comparisonPeriods: Array<{ id: string; label: string }>;
+  sampleSizes: Array<{ id: string; label: string; value: string }>;
+  calendarContext: string;
+  nextChecks: Array<{ id: string; text: string }>;
+  limitations: string[];
+  unusualOptions: Array<'unusual' | 'expected' | 'insufficient'>;
+  packetHash: string;
+}
+
+export interface SummaryDraft {
+  path: 'ai_assisted' | 'standard';
+  headline: string;
+  body: string;
+  unusualLabel?: 'unusual' | 'expected' | 'insufficient';
+  factIds: string[];
+  nextCheckId?: string;
+  caveat: string;
+}
+
+export interface MorningSnapshot {
+  morning: string;
+  lastCompleteDay: string | null;
+  role: RoleId;
+  customerScope: string | null;
+  briefing: string;
+  kpis: KpiTile[];
+  issues: IssueRecord[];
+  overflowCount: number;
+  weekendSummary: WeekendSummary | null;
+  drafts: Record<string, SummaryDraft>;
+  packets: Record<string, FactPacket>;
+  /** Product principle shown once on the briefing. */
+  principle: string;
+}
+
+/** Optional V2 context — V1 returns empty. */
+export interface CalendarContextProvider {
+  holidaysFor?(country: string, date: string): string[];
+  storeHoursFor?(storeId: string, date: string): { open: string; close: string } | null;
+  promotionsFor?(customer: string, date: string): string[];
+  weekdayMedianSessions?(
+    storeId: string,
+    weekday: number,
+    lookbackWeeks: number,
+  ): number | null;
+}
+
+export const DEFAULT_MORNING = '2026-12-07';
+export const MAP_THRESHOLD = 0.7;
+export const WEEKLY_WATCH_PP = 5;
+export const WEEKLY_WATCH_MIN_SESSIONS = 100;
+export const RELEASE_WATCH_MIN = 30;
+export const RELEASE_REVIEW_MIN = 100;
+export const RELEASE_GAP_PP = 10;
+export const RELEASE_STORE_MIN = 30;
+export const WALK_CORROBORATE_MIN = 50;
+export const SENSOR_RISE_PP = 3;
