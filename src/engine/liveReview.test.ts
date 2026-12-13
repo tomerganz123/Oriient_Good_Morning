@@ -115,7 +115,7 @@ describe('Dec 7 regression anchors', () => {
     const ops = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'ops');
     expect(ops.kpis.find((k) => k.id === 'map_threshold')?.value).toBe('9 of 10');
     expect(ops.kpis.find((k) => k.id === 'weekly_decline')?.value).toBe('3 of 9');
-    expect(ops.kpis.find((k) => k.id === 'overdue_recheck')?.value).toBe('1');
+    expect(ops.kpis.find((k) => k.id === 'blue_dot_decline')?.value).toBe('1 of 9');
 
     const pack = filterPackAsOf(loadDataPack(dataDir), DEFAULT_MORNING);
     const ka = detectReleaseReviews(pack).find(

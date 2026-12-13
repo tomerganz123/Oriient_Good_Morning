@@ -12,5 +12,7 @@ export interface Manifest {
   defaultMorning: string;
   mornings: string[];
   roles: string[];
+  /** Chains for the Ops/Mobile customer filter. */
+  customers: string[];
   generatedAt: string;
 }

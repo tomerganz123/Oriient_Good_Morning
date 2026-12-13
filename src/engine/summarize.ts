@@ -122,12 +122,18 @@ function storeNarrative(issue: IssueRecord): string {
       ? issue.evidence.counts.prior_positioned / issue.evidence.counts.prior_sessions
       : null,
   )}`;
+  const blue =
+    typeof issue.evidence.counts.blue_dot_current === 'number' &&
+    typeof issue.evidence.counts.blue_dot_baseline === 'number'
+      ? `In a typical session, the blue dot was reliable for ${formatRatePct(issue.evidence.counts.blue_dot_current as number)}, compared with ${formatRatePct(issue.evidence.counts.blue_dot_baseline as number)} last Sunday.`
+      : null;
+  // Single opening — do not repeat the headline.
   return [
-    `Recheck ${issue.storeName ?? 'this store'} today.`,
     `Positioning moved from ${prior} to ${pos} ${issue.evidence.comparisonLabel ?? ''}.`.trim(),
     issue.evidence.counts.recheck_due
       ? `The ${issue.evidence.counts.recheck_due} map check is ${String(issue.evidence.counts.recheck_status).replace('_', ' ')}.`
       : '',
+    blue,
     a?.summary ?? '',
     `Next: ${issue.evidence.nextCheck}`,
   ]

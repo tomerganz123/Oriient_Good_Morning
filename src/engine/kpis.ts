@@ -1,14 +1,26 @@
+import { detectBlueDotDeclines } from './blueDot';
 import { formatShortDate, sameWeekdayOneWeekEarlier } from './calendar';
 import { comparePositioning, poolSessions, sameWeekdayBaseline } from './compare';
 import {
   detectReleaseReviews,
-  detectStoreHealth,
   detectWeeklyWatches,
   type StoreWatchResult,
 } from './detect';
-import { formatPp, formatRatePct, rate } from './rates';
-import type { ControlComparison, FilteredPack, KpiTile, RoleId } from './types';
-import { MAP_THRESHOLD, WEEKLY_WATCH_MIN_SESSIONS } from './types';
+import { formatPp, formatPpProse, formatRatePct, rate } from './rates';
+import type {
+  ControlComparison,
+  FilteredPack,
+  KpiTile,
+  RoleId,
+  RolloutStatus,
+} from './types';
+import {
+  MAP_THRESHOLD,
+  RELEASE_GAP_PP,
+  RELEASE_REVIEW_MIN,
+  RELEASE_WATCH_MIN,
+  WEEKLY_WATCH_MIN_SESSIONS,
+} from './types';
 
 function shopperFilter(appName: string): boolean {
   return /shopper|go/i.test(appName) && !/associate/i.test(appName);
@@ -106,11 +118,11 @@ export function buildOpsKpis(
   const declining = eligible.filter((s) => s.meetsThreshold);
   const lowVol = storeWatches.filter((s) => s.lowVolume);
 
-  const storeIssues = detectStoreHealth(pack);
-  const overdue = storeIssues.filter((i) => i.alertKinds.includes('recheck_overdue')).length;
-
   const prior = sameWeekdayOneWeekEarlier(lastDay);
   const label = `vs. ${formatShortDate(prior)}`;
+  const blue = detectBlueDotDeclines(pack);
+  const blueEligible = blue.results.filter((r) => r.eligible);
+  const blueDeclining = blue.decliningEligible;
 
   return [
     {
@@ -132,27 +144,109 @@ export function buildOpsKpis(
       methodology: `Same weekday one week earlier; ≥${WEEKLY_WATCH_MIN_SESSIONS} sessions each day. Low-volume stores kept in roster separately.`,
       tone: declining.length ? 'watch' : 'ok',
       detail: lowVol.length ? `${lowVol.length} low-volume` : undefined,
+      storeList: declining.map((s) => ({
+        storeId: s.storeId,
+        storeName: s.storeName,
+        customer: s.customer,
+        detail: `${formatPpProse(s.deltaPp)} ${s.comparisonLabel}`,
+      })),
     },
     {
-      id: 'overdue_recheck',
-      label: 'Overdue map rechecks',
-      value: String(overdue),
-      target: 'Zero',
-      comparisonLabel: 'vs. planned recheck date',
+      id: 'blue_dot_decline',
+      label: 'Stores with declining blue-dot availability',
+      value: `${blueDeclining.length} of ${blueEligible.length}`,
+      target: 'Aim for zero among eligible',
+      comparisonLabel: label,
       methodology:
-        'Recheck due date comes from map_recheck_due or the planned date in renovation details — not the renovation start date. Overdue only after that day when marked incomplete.',
-      tone: overdue ? 'action' : 'ok',
+        'Store-day blue_dot_availability_p50 vs the same weekday last week. ≥5 pp decline with ≥100 sessions each day. Missing or low-volume days are separate. Overdue map rechecks stay on the lead store action.',
+      tone: blueDeclining.length ? 'watch' : 'ok',
+      detail: blue.lowVolume.length
+        ? `${blue.lowVolume.length} low-volume / pilot`
+        : undefined,
+      storeList: blueDeclining.map((s) => ({
+        storeId: s.storeId,
+        storeName: s.storeName,
+        customer: s.customer,
+        detail: `${formatRatePct(s.current)} → ${formatRatePct(s.baseline)} (${formatPpProse(s.deltaPp)})`,
+      })),
     },
   ];
 }
 
+export function classifyRolloutOutcomes(pack: FilteredPack): RolloutStatus[] {
+  const observed = observedShopperRollouts(pack);
+  const releases = detectReleaseReviews(pack);
+  const byKey = new Map<string, (typeof releases)[number]>();
+  for (const r of releases) {
+    byKey.set(`${r.customer}|${r.bundleId ?? ''}|${r.platform ?? ''}`, r);
+  }
+
+  return observed.map((o) => {
+    const key = `${o.customer}|${o.bundle_id}|${o.platform}`;
+    const issue = byKey.get(key);
+    if (issue?.urgency === 'action') {
+      return {
+        customer: o.customer,
+        platform: o.platform,
+        appName: o.app_name,
+        outcome: 'review' as const,
+        reason: 'Meets release-review thresholds with corroboration.',
+      };
+    }
+    if (issue?.urgency === 'watch') {
+      return {
+        customer: o.customer,
+        platform: o.platform,
+        appName: o.app_name,
+        outcome: 'watch' as const,
+        reason: 'Positioning gap meets watch sample rules but not full review confirmation.',
+      };
+    }
+    // Enough concurrent history to judge: seven days and large samples → no material decline
+    const rows = pack.sessions.filter(
+      (s) =>
+        s.customer === o.customer &&
+        s.bundle_id === o.bundle_id &&
+        s.platform === o.platform &&
+        s.date >= o.firstSeen,
+    );
+    const sessions = rows.reduce((a, r) => a + r.sessions, 0);
+    const days = new Set(rows.map((r) => r.date)).size;
+    if (sessions >= RELEASE_REVIEW_MIN && days >= 2) {
+      return {
+        customer: o.customer,
+        platform: o.platform,
+        appName: o.app_name,
+        outcome: 'no_material_decline' as const,
+        reason: `Eligible concurrent comparison with ${sessions} sessions over ${days} days; no ≥${RELEASE_GAP_PP} pp confirmed regression.`,
+      };
+    }
+    if (sessions < RELEASE_WATCH_MIN) {
+      return {
+        customer: o.customer,
+        platform: o.platform,
+        appName: o.app_name,
+        outcome: 'insufficient_evidence' as const,
+        reason: `Only ${sessions} sessions on the new build — below watch minimum.`,
+      };
+    }
+    return {
+      customer: o.customer,
+      platform: o.platform,
+      appName: o.app_name,
+      outcome: 'insufficient_evidence' as const,
+      reason: 'Concurrent baseline or confirmation criteria not yet met.',
+    };
+  });
+}
+
 export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
   const releases = detectReleaseReviews(pack);
-  const observed = observedShopperRollouts(pack);
-  const rolloutDenom = Math.max(observed.length, releases.length > 0 ? releases.length : 0);
-  // Pending = observed rollouts not yet meeting review/watch thresholds still count in denom
-  const denom = observed.length > 0 ? observed.length : rolloutDenom;
-  const reviewActions = releases.filter((r) => r.urgency === 'action');
+  const statuses = classifyRolloutOutcomes(pack);
+  const denom = statuses.length;
+  const reviewActions = statuses.filter((s) => s.outcome === 'review');
+  const insufficient = statuses.filter((s) => s.outcome === 'insufficient_evidence');
+  const clear = statuses.filter((s) => s.outcome === 'no_material_decline');
 
   let worstGap: number | null = null;
   let worstSensor: number | null = null;
@@ -178,7 +272,10 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
     }
   }
 
-  const pending = Math.max(0, denom - releases.length);
+  const detailParts = [
+    clear.length ? `${clear.length} no material decline` : null,
+    insufficient.length ? `${insufficient.length} insufficient evidence` : null,
+  ].filter(Boolean);
 
   return [
     {
@@ -188,9 +285,9 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
       target: 'Zero regressions',
       comparisonLabel: 'vs. previous app version',
       methodology:
-        'Denominator counts shopper/Go platform rollouts first observed in data available before this morning. Future releases are excluded. Pending comparisons without enough concurrent volume are noted separately.',
+        'Each observed shopper/Go platform rollout is classified as review, watch, no material decline, or insufficient evidence. Eligibility is separate from severity — a clean comparison is not “pending”.',
       tone: reviewActions.length ? 'action' : 'ok',
-      detail: pending > 0 ? `${pending} pending comparison${pending > 1 ? 's' : ''}` : undefined,
+      detail: detailParts.length ? detailParts.join(' · ') : undefined,
     },
     {
       id: 'largest_loss',
@@ -313,10 +410,16 @@ export function buildHollisSdkControl(pack: FilteredPack): ControlComparison | n
   const o = poolSessions(old);
   const nr = rate(n.positioned, n.sessions);
   const or_ = rate(o.positioned, o.sessions);
+  const sdkNew = [...new Set(neu.map((r) => r.sdk_version))].join('/');
+  const sdkOld = [...new Set(old.map((r) => r.sdk_version))].join('/');
+  const hasKaasberg = pack.sessions.some((r) => r.customer === 'Kaasberg');
+  const sdkNote = hasKaasberg
+    ? ` Hollis 24.48 and Kaasberg Go 5.2.0 share SDK 4.8.0; 24.46 used ${sdkOld}. This internal control weakens a universal SDK claim.`
+    : ` Hollis 24.48 used SDK ${sdkNew}; 24.46 used ${sdkOld}.`;
   return {
     id: 'hollis_android_2448_control',
     title: 'Hollis Shopper Android 24.48 control',
-    detail: `Across five live Hollis stores, ${formatRatePct(nr.rate)} (${n.positioned}/${n.sessions}) on 24.48 vs ${formatRatePct(or_.rate)} (${o.positioned}/${o.sessions}) on 24.46 during ${windowStart}–${windowEnd}. Both ship SDK 4.8.0 — weakens a universal SDK claim.`,
+    detail: `Across five live Hollis stores, ${formatRatePct(nr.rate)} (${n.positioned}/${n.sessions}) on 24.48 (SDK ${sdkNew}) vs ${formatRatePct(or_.rate)} (${o.positioned}/${o.sessions}) on 24.46 (SDK ${sdkOld}) during ${windowStart}–${windowEnd}.${sdkNote}`,
     comparisonLabel: 'vs. previous app version (same dates)',
   };
 }

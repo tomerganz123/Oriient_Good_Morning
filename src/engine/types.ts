@@ -178,6 +178,13 @@ export interface IssueRecord {
   linkedIssueIds: string[];
 }
 
+export interface KpiStoreRef {
+  storeId: string;
+  storeName: string;
+  customer: string;
+  detail: string;
+}
+
 export interface KpiTile {
   id: string;
   label: string;
@@ -187,6 +194,22 @@ export interface KpiTile {
   methodology: string;
   tone: 'ok' | 'watch' | 'action' | 'neutral';
   detail?: string;
+  /** When set, UI can open this store list from the KPI. */
+  storeList?: KpiStoreRef[];
+}
+
+export type RolloutOutcome =
+  | 'review'
+  | 'watch'
+  | 'no_material_decline'
+  | 'insufficient_evidence';
+
+export interface RolloutStatus {
+  customer: string;
+  platform: string;
+  appName: string;
+  outcome: RolloutOutcome;
+  reason: string;
 }
 
 export interface WeekendHighlight {
@@ -260,6 +283,7 @@ export interface MorningSnapshot {
   principle: string;
   controls: ControlComparison[];
   secondaryTeamLine: string | null;
+  rolloutStatuses: RolloutStatus[];
 }
 
 /** Optional V2 context — V1 returns empty. */

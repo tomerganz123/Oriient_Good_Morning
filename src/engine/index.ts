@@ -10,3 +10,4 @@ export * from './scope';
 export * from './summarize';
 export * from './snapshot';
 export * from './walkMetrics';
+export * from './blueDot';

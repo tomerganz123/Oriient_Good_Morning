@@ -1,10 +1,11 @@
 import {
+  detectBlueDotWatches,
   detectReleaseReviews,
   detectStoreHealth,
   detectWeeklyWatches,
   linkAndRankIssues,
 } from './detect';
-import { buildHollisSdkControl, buildKpis } from './kpis';
+import { buildHollisSdkControl, buildKpis, classifyRolloutOutcomes } from './kpis';
 import { buildWeekendSummary } from './monday';
 import { filterPackAsOf, loadDataPack } from './parse';
 import { formatPp, formatRatePct } from './rates';
@@ -123,12 +124,31 @@ function decisionLineFor(
     return `Recheck ${primary.storeName} today. Positioning fell from ${prior} to ${pos} since last Sunday. The ${due} map check is overdue and renovation mode is off.`;
   }
   if (role === 'mobile' && primary.kind === 'release_review') {
-    return `${primary.headline}. Owner: Mobile. ${primary.evidence.comparisonLabel ?? 'vs. previous app version'}.`;
+    const gap = primary.evidence.counts.gap_pp;
+    const sn = primary.evidence.counts.sensor_new;
+    const so = primary.evidence.counts.sensor_old;
+    const ns = primary.evidence.counts.new_sessions;
+    const os = primary.evidence.counts.old_sessions;
+    const newVer = primary.evidence.counts.new_version;
+    const priorVer = primary.evidence.counts.prior_version;
+    const sensorRise =
+      typeof sn === 'number' &&
+      typeof so === 'number' &&
+      typeof ns === 'number' &&
+      typeof os === 'number' &&
+      ns > 0 &&
+      os > 0
+        ? (sn / ns - so / os) * 100
+        : null;
+    const verLabel =
+      typeof newVer === 'string' && newVer.length > 0 ? ` ${newVer}` : '';
+    const versus =
+      typeof priorVer === 'string' && priorVer.length > 0
+        ? priorVer
+        : 'the prior build';
+    return `Review ${primary.appName ?? 'app'} ${primary.platform ?? ''}${verLabel} before the next rollout step. Positioning fell ${typeof gap === 'number' ? Math.abs(gap).toFixed(1) : 'n/a'} percentage points versus ${versus}${sensorRise !== null ? `, and sensor restart errors rose ${sensorRise.toFixed(1)} points` : ''}. Test pause and resume on both builds.`;
   }
-  if (role === 'kaasberg_hq') {
-    return primary.summary;
-  }
-  if (role === 'hollis_hq') {
+  if (role === 'kaasberg_hq' || role === 'hollis_hq') {
     return primary.summary;
   }
   return `${primary.headline}. Owner: ${primary.owner}.`;
@@ -171,20 +191,32 @@ export function buildMorningSnapshot(
   dataDir: string,
   morning: string,
   role: RoleId,
+  customerFilter: string | null = null,
 ): MorningSnapshot {
   const identity = identityById(role);
   const isHq = role === 'hollis_hq' || role === 'kaasberg_hq';
+  // HQ stays on its fixed tenant. Ops/Mobile may narrow from All customers.
+  const customerScope = isHq
+    ? identity.customerScope
+    : customerFilter && customerFilter.length > 0
+      ? customerFilter
+      : null;
   const raw = loadDataPack(dataDir);
   const filtered = filterPackAsOf(raw, morning);
-  const pack = scopePack(filtered, identity.customerScope);
+  const pack = scopePack(filtered, customerScope);
 
   const storeIssues = detectStoreHealth(pack);
   const releaseIssues = detectReleaseReviews(pack);
   const { watches } = detectWeeklyWatches(pack);
+  const blueWatches = detectBlueDotWatches(pack);
 
-  const scopedStore = scopeIssues(storeIssues, role, identity.customerScope);
-  const scopedRelease = scopeIssues(releaseIssues, role, identity.customerScope);
-  const scopedWatches = scopeIssues(watches, role, identity.customerScope);
+  const scopedStore = scopeIssues(storeIssues, role, customerScope);
+  const scopedRelease = scopeIssues(releaseIssues, role, customerScope);
+  const scopedWatches = scopeIssues(
+    [...watches, ...blueWatches],
+    role,
+    customerScope,
+  );
 
   const allCombined = [...scopedStore, ...scopedRelease, ...scopedWatches];
   const { ranked } = linkAndRankIssues(
@@ -219,7 +251,7 @@ export function buildMorningSnapshot(
   const withWalk = applyRoleWalkMetrics(ranked, role);
   const allWithWalk = applyRoleWalkMetrics(fullSorted, role);
 
-  let weekendSummary = buildWeekendSummary(pack, role, identity.customerScope);
+  let weekendSummary = buildWeekendSummary(pack, role, customerScope);
   if (weekendSummary && isHq) {
     weekendSummary = {
       ...weekendSummary,
@@ -243,7 +275,7 @@ export function buildMorningSnapshot(
     packets[issue.id] = buildFactPacket(
       issue,
       role,
-      identity.customerScope,
+      customerScope,
       morning,
       weekendSummary,
     );
@@ -266,12 +298,13 @@ export function buildMorningSnapshot(
     role === 'mobile'
       ? [buildHollisSdkControl(pack)].filter(Boolean)
       : [];
+  const rolloutStatuses = role === 'mobile' ? classifyRolloutOutcomes(pack) : [];
 
   return {
     morning,
     lastCompleteDay: pack.lastCompleteDay,
     role,
-    customerScope: identity.customerScope,
+    customerScope,
     briefing,
     decisionLine: decision,
     kpis,
@@ -285,6 +318,7 @@ export function buildMorningSnapshot(
     principle: PRINCIPLE,
     controls: controls as MorningSnapshot['controls'],
     secondaryTeamLine: isHq ? null : secondaryTeamLine(role, allWithWalk),
+    rolloutStatuses,
   };
 }
 

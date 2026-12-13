@@ -1,5 +1,5 @@
 import type { FilteredPack, IssueRecord, RoleId, SummaryDraft } from './types';
-import { formatPp, formatRatePct } from './rates';
+import { formatPp, formatPpProse, formatRatePct } from './rates';
 
 export interface Identity {
   id: RoleId;
@@ -14,6 +14,17 @@ export const IDENTITIES: Identity[] = [
   { id: 'hollis_hq', label: 'Hollis HQ', customerScope: 'Hollis Market', ownerBias: 'hq' },
   { id: 'kaasberg_hq', label: 'Kaasberg HQ', customerScope: 'Kaasberg', ownerBias: 'hq' },
 ];
+
+/** Chains available for the internal Ops/Mobile customer filter. */
+export const DEMO_CUSTOMERS = ['Hollis Market', 'Kaasberg'] as const;
+
+export function customerScopeSlug(customer: string): string {
+  return customer
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
 
 export function identityById(id: RoleId): Identity {
   const found = IDENTITIES.find((i) => i.id === id);
@@ -41,40 +52,62 @@ function hqStoreIssue(issue: IssueRecord): IssueRecord {
       ? issue.evidence.counts.positioned / issue.evidence.counts.sessions
       : null,
   );
+  const prior = formatRatePct(
+    typeof issue.evidence.counts.prior_positioned === 'number' &&
+      typeof issue.evidence.counts.prior_sessions === 'number' &&
+      issue.evidence.counts.prior_sessions > 0
+      ? issue.evidence.counts.prior_positioned / issue.evidence.counts.prior_sessions
+      : null,
+  );
   const positioned = issue.evidence.counts.positioned;
   const sessions = issue.evidence.counts.sessions;
+  const blueCur = issue.evidence.counts.blue_dot_current;
+  const blueBase = issue.evidence.counts.blue_dot_baseline;
+  const blueDpp = issue.evidence.counts.blue_dot_delta_pp;
+  const bluePlain =
+    typeof blueCur === 'number' && typeof blueBase === 'number' && typeof blueDpp === 'number'
+      ? `In a typical session, the blue dot was reliable for ${formatRatePct(blueCur)}, ${formatPpProse(blueDpp)} from ${formatRatePct(blueBase)} last Sunday.`
+      : null;
+  const storeName = issue.storeName ?? 'A store';
+  const summary = `At ${storeName}, ${pos} of sessions found a reliable position on Sunday, down from ${prior} a week earlier. Confirm the layout and schedule a map check with Oriient.`;
   return {
     ...issue,
-    headline: `${issue.storeName ?? 'A store'} needs a map check after layout changes`,
-    summary: `On the latest day, ${positioned} of ${sessions} sessions found a reliable position (${pos}). Confirm the current layout with the store and arrange a check with Oriient.`,
+    headline: `At ${storeName}, a map check is needed after layout changes`,
+    summary,
     evidence: {
       labels: [
-        `${issue.storeName ?? 'Store'} needs a map check after layout changes`,
+        `Store: ${storeName} (not the whole chain)`,
         sessions != null && positioned != null
-          ? `On the latest day, ${positioned} of ${sessions} sessions found a reliable position`
+          ? `At ${storeName}, ${positioned} of ${sessions} sessions found a reliable position (${pos})`
           : 'Positioning declined versus the same weekday last week',
-        issue.evidence.comparisonLabel
-          ? `Comparison: ${issue.evidence.comparisonLabel}`
-          : 'Compared with the same weekday one week earlier',
-        'Confirm the current layout with the store and arrange a check with Oriient',
-      ],
+        `Compared with ${prior} the Sunday before`,
+        bluePlain,
+        'Confirm the layout with the store and arrange a check with Oriient',
+      ].filter(Boolean) as string[],
       counts: {
         positioned: issue.evidence.counts.positioned ?? null,
         sessions: issue.evidence.counts.sessions ?? null,
         prior_positioned: issue.evidence.counts.prior_positioned ?? null,
         prior_sessions: issue.evidence.counts.prior_sessions ?? null,
-        store: issue.storeName ?? null,
+        store: storeName,
+        blue_dot_current: typeof blueCur === 'number' ? blueCur : null,
+        blue_dot_baseline: typeof blueBase === 'number' ? blueBase : null,
+        blue_dot_delta_pp: typeof blueDpp === 'number' ? blueDpp : null,
       },
       comparisonLabel: issue.evidence.comparisonLabel,
       chart: issue.evidence.chart,
-      uncertainty: ['Service impact is shown for your stores only. Root cause is unconfirmed.'],
+      uncertainty: [
+        'Figures are for this store on the latest Sunday, not the full chain.',
+        'Root cause is unconfirmed.',
+      ],
       sources: [],
-      nextCheck: 'Confirm the current layout with the store and arrange a check with Oriient.',
+      nextCheck: 'Confirm the layout with the store and arrange a check with Oriient.',
       assessment: {
         interpretation: 'customer_store_impact',
         label: 'Store service impact',
-        summary:
-          'A store in your chain needs a map check after layout changes. Positioning was lower on the latest day than the same weekday last week.',
+        summary: bluePlain
+          ? `${summary} ${bluePlain}`
+          : summary,
         overallTrend: 'declining',
         walk100Trend: 'declining',
         behaviorTrend: 'stable',
@@ -83,14 +116,10 @@ function hqStoreIssue(issue: IssueRecord): IssueRecord {
         residualPp: null,
       },
       walkMetrics: (issue.evidence.walkMetrics ?? [])
-        .filter((m) => ['overall', 'walk100', 'median_m'].includes(m.id))
+        .filter((m) => ['overall', 'walk100'].includes(m.id))
         .map((m) => ({
           ...m,
           visibility: m.id === 'overall' ? 'primary' : 'supporting',
-          label:
-            m.id === 'median_m'
-              ? 'Typical meters before a reliable position (estimate)'
-              : m.label,
         })),
     },
   };
@@ -109,17 +138,20 @@ function hqReleaseIssue(issue: IssueRecord): IssueRecord {
     issue.evidence.counts.old_sessions > 0
       ? issue.evidence.counts.old_positioned / issue.evidence.counts.old_sessions
       : null;
+  const newVer = String(issue.evidence.counts.new_version ?? '5.2.0');
+  const priorVer = String(issue.evidence.counts.prior_version ?? '5.1.3');
+  const summary = `From Dec 2 to 6, ${formatRatePct(cur)} of ${issue.appName ?? 'Kaasberg Go'} ${issue.platform ?? 'Android'} sessions on version ${newVer} found a reliable position, compared with ${formatRatePct(base)} on ${priorVer}. Ask your mobile lead to review the update before expanding it.`;
 
   return {
     ...issue,
-    headline: `Fewer shoppers found a reliable location on ${issue.platform ?? 'mobile'}`,
-    summary: `On the latest update window, ${formatRatePct(cur)} of ${issue.platform ?? ''} sessions positioned, versus ${formatRatePct(base)} on the previous build. Ask your mobile lead to review the latest update before expanding it.`,
+    headline: `${issue.appName ?? 'App'} ${issue.platform ?? ''} ${newVer} needs review`,
+    summary,
     evidence: {
       labels: [
-        `Affected app: ${issue.appName ?? 'Shopper app'} on ${issue.platform ?? 'mobile'}`,
-        `Latest build positioned ${formatRatePct(cur)} vs ${formatRatePct(base)} on the previous build`,
-        'This is a multi-day build comparison, not a single Sunday all-shopper rate',
-        'Ask your mobile lead to review the latest update before expanding it',
+        `Affected app: ${issue.appName ?? 'Shopper app'} on ${issue.platform ?? 'mobile'}, version ${newVer}`,
+        `${formatRatePct(cur)} on ${newVer} vs ${formatRatePct(base)} on ${priorVer} during Dec 2–6 (this build window, not all Android sessions on Sunday)`,
+        'Sunday shopper KPI across platforms is separate from this build comparison',
+        'Ask your mobile lead to review the update before expanding it',
       ],
       counts: {
         new_positioned: issue.evidence.counts.new_positioned ?? null,
@@ -129,6 +161,8 @@ function hqReleaseIssue(issue: IssueRecord): IssueRecord {
         gap_pp: issue.evidence.counts.gap_pp ?? null,
         app: issue.appName ?? null,
         platform: issue.platform ?? null,
+        new_version: newVer,
+        prior_version: priorVer,
       },
       comparisonLabel: 'vs. previous app version',
       chart: issue.evidence.chart
@@ -137,16 +171,13 @@ function hqReleaseIssue(issue: IssueRecord): IssueRecord {
             points: issue.evidence.chart.points.filter((p) => !/≥100m|100m/i.test(p.label)),
           }
         : undefined,
-      uncertainty: [
-        'Figures describe your chain only. Root cause is unconfirmed.',
-      ],
+      uncertainty: ['Figures describe your chain only. Root cause is unconfirmed.'],
       sources: [],
-      nextCheck: 'Ask your mobile lead to review the latest update before expanding it.',
+      nextCheck: 'Ask your mobile lead to review the update before expanding it.',
       assessment: {
         interpretation: 'customer_app_impact',
         label: 'App service impact',
-        summary:
-          'Fewer shoppers found a reliable location on the latest Android update versus the previous build. Ask your mobile lead to review before expanding.',
+        summary,
         overallTrend: 'declining',
         walk100Trend: 'declining',
         behaviorTrend: 'declining',
@@ -202,14 +233,11 @@ export function sanitizeIssueForHq(issue: IssueRecord): IssueRecord {
 }
 
 export function sanitizeDraftForHq(_draft: SummaryDraft, issue: IssueRecord): SummaryDraft {
-  const body =
-    issue.kind === 'store_health' || issue.kind === 'release_review'
-      ? `${issue.headline}. ${issue.summary}`
-      : issue.summary;
+  // Single opening — summary already includes the decision; do not repeat the headline.
   return {
     path: 'standard',
     headline: issue.headline,
-    body,
+    body: issue.summary,
     unusualLabel: undefined,
     factIds: [],
     nextCheckId: 'n1',

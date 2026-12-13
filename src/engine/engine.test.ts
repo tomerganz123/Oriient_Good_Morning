@@ -159,6 +159,25 @@ describe('replay and scope', () => {
     expect(hollis.issues.some((i) => i.customer === 'Kaasberg')).toBe(false);
   });
 
+  it('Ops/Mobile customer filter recomputes scope and KPIs', () => {
+    const all = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'ops');
+    const hollis = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'ops', 'Hollis Market');
+    const kaas = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'ops', 'Kaasberg');
+    expect(all.customerScope).toBeNull();
+    expect(hollis.customerScope).toBe('Hollis Market');
+    expect(kaas.customerScope).toBe('Kaasberg');
+    expect(hollis.allIssues.every((i) => i.customer === 'Hollis Market')).toBe(true);
+    expect(kaas.allIssues.every((i) => i.customer === 'Kaasberg')).toBe(true);
+    expect(hollis.kpis.find((k) => k.id === 'blue_dot_decline')?.value).toBe('1 of 6');
+    expect(kaas.kpis.find((k) => k.id === 'blue_dot_decline')?.value).toBe('0 of 3');
+    expect(all.kpis.find((k) => k.id === 'blue_dot_decline')?.value).toBe('1 of 9');
+
+    const mobileKaas = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'mobile', 'Kaasberg');
+    expect(mobileKaas.allIssues.every((i) => i.customer === 'Kaasberg')).toBe(true);
+    expect(mobileKaas.controls.length).toBe(0);
+    expect(mobileKaas.decisionLine).toMatch(/Kaasberg Go/);
+  });
+
   it('Dec 1 has no store/release actions under detectors', () => {
     const pack = filterPackAsOf(loadDataPack(dataDir), '2026-12-01');
     const stores = detectStoreHealth(pack).filter((i) => i.urgency === 'action');

@@ -141,8 +141,8 @@ export function EvidencePanel({
                       {p.value === null
                         ? 'n/a'
                         : chart.kind === 'map_trend'
-                          ? v.toFixed(3)
-                          : `${v.toFixed(1)}%`}
+                          ? Number(v).toFixed(3)
+                          : `${Number(v).toFixed(1)}%`}
                     </span>
                   </div>
                 );
@@ -160,7 +160,13 @@ export function EvidencePanel({
                 {chart.points.map((p) => (
                   <tr key={`t-${p.label}-${p.series ?? ''}`}>
                     <td>{p.label}</td>
-                    <td align="right">{p.value ?? 'n/a'}</td>
+                    <td align="right">
+                      {p.value === null || p.value === undefined
+                        ? 'n/a'
+                        : chart.kind === 'map_trend'
+                          ? Number(p.value).toFixed(3)
+                          : `${Number(p.value).toFixed(1)}%`}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -200,7 +206,18 @@ export function EvidencePanel({
               )
               .map(([k, v]) => (
                 <li key={k}>
-                  {k.replace(/_/g, ' ')}: {v === null ? 'n/a' : typeof v === 'number' ? (Number.isInteger(v) ? v : Number(v.toFixed(1))) : String(v)}
+                  {k.replace(/_/g, ' ')}:{' '}
+                  {v === null
+                    ? 'n/a'
+                    : typeof v === 'number'
+                      ? k.includes('map_health') || k.includes('prior_map')
+                        ? v.toFixed(3)
+                        : k.includes('blue_dot') && !k.includes('delta') && !k.includes('meets')
+                          ? `${(v * 100).toFixed(1)}%`
+                          : Number.isInteger(v)
+                            ? v
+                            : Number(v.toFixed(1))
+                      : String(v)}
                 </li>
               ))}
           </ul>

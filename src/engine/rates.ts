@@ -26,8 +26,23 @@ export function formatRatePct(r: number | null, digits = 1): string {
 
 export function formatPp(pp: number | null, digits = 1): string {
   if (pp === null) return 'n/a';
-  const sign = pp > 0 ? '+' : '';
-  return `${sign}${pp.toFixed(digits)} pp`;
+  if (pp === 0) return `0.0 pp`;
+  const sign = pp > 0 ? '+' : '−'; // unicode minus; never produce "down -8.3"
+  return `${sign}${Math.abs(pp).toFixed(digits)} pp`;
+}
+
+/** Prose helper: "down 8.3 pp" / "up 8.3 pp" without a double minus. */
+export function formatPpProse(pp: number | null, digits = 1): string {
+  if (pp === null) return 'n/a';
+  if (Math.abs(pp) < 0.05) return `${(0).toFixed(digits)} pp`;
+  return pp < 0
+    ? `down ${Math.abs(pp).toFixed(digits)} pp`
+    : `up ${pp.toFixed(digits)} pp`;
+}
+
+export function formatMapScore(score: number | null): string {
+  if (score === null) return 'n/a';
+  return score.toFixed(3);
 }
 
 export function formatPctChange(pct: number | null, digits = 1): string {

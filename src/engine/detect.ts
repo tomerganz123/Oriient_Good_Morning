@@ -1,3 +1,4 @@
+import { blueDotPlainLanguage, detectBlueDotDeclines } from './blueDot';
 import { parsePlannedDateFromText, sameWeekdayOneWeekEarlier } from './calendar';
 import {
   comparePositioning,
@@ -7,7 +8,7 @@ import {
   sameWeekdayBaseline,
 } from './compare';
 import { joinSessionsWithLogs } from './parse';
-import { deltaPp, formatPp, formatRatePct, rate } from './rates';
+import { deltaPp, formatMapScore, formatPp, formatPpProse, formatRatePct, rate } from './rates';
 import type {
   AlertKind,
   FilteredPack,
@@ -263,10 +264,21 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
       ? `Recheck ${store.store_name} today`
       : `${store.store_name} map health needs attention`;
 
+    const { results: blueDots } = detectBlueDotDeclines(pack);
+    const blue = blueDots.find((b) => b.storeId === store.store_id);
+    const blueLine =
+      blue && blue.current !== null && blue.baseline !== null
+        ? `Session time with a reliable blue dot (median) ${formatRatePct(blue.current)} vs ${formatRatePct(blue.baseline)} (${formatPpProse(blue.deltaPp)}; ${blue.currentSessions} vs ${blue.baselineSessions} sessions)`
+        : null;
+
     const summary = [
-      `Positioning ${formatRatePct(posCmp.current.rate)} vs ${formatRatePct(posCmp.baseline.rate)} ${pos.label} (${formatPp(posCmp.deltaPp)}).`,
-      recheckPhrase ? `${recheckPhrase}${modeOffDuringReno ? ' and renovation mode is off' : ''}.` : modeOffDuringReno ? 'Renovation mode is off during remodel.' : '',
-      `Map health ${breach.latestScore.toFixed(3)} (below ${MAP_THRESHOLD} since ${breach.firstBelow}).`,
+      `Positioning ${formatRatePct(posCmp.current.rate)} vs ${formatRatePct(posCmp.baseline.rate)} ${pos.label} (${formatPpProse(posCmp.deltaPp)}).`,
+      recheckPhrase
+        ? `${recheckPhrase}${modeOffDuringReno ? ' and renovation mode is off' : ''}.`
+        : modeOffDuringReno
+          ? 'Renovation mode is off during remodel.'
+          : '',
+      `Map health ${formatMapScore(breach.latestScore)} (below ${MAP_THRESHOLD} since ${breach.firstBelow}).`,
     ]
       .filter(Boolean)
       .join(' ');
@@ -279,8 +291,14 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
         `Map health fell below ${MAP_THRESHOLD} on ${breach.firstBelow}, before the first observed mode-off day${modeOffFirst ? ` (${modeOffFirst})` : ''}. ` +
         `Fewer sessions found a position even among people who walked at least 100 m (${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)}). ` +
         `Verify the store layout and protection setting. The cause is still unconfirmed.`,
-      overallTrend: walkKpiCmp.overallDeltaPp !== null && walkKpiCmp.overallDeltaPp <= -5 ? 'declining' : 'stable',
-      walk100Trend: walkKpiCmp.walk100DeltaPp !== null && walkKpiCmp.walk100DeltaPp <= -5 ? 'declining' : 'stable',
+      overallTrend:
+        walkKpiCmp.overallDeltaPp !== null && walkKpiCmp.overallDeltaPp <= -5
+          ? 'declining'
+          : 'stable',
+      walk100Trend:
+        walkKpiCmp.walk100DeltaPp !== null && walkKpiCmp.walk100DeltaPp <= -5
+          ? 'declining'
+          : 'stable',
       behaviorTrend: 'stable',
       expectedOverall: null as number | null,
       mixExplainedPp: null as number | null,
@@ -302,15 +320,16 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
       linkedIssueIds: [],
       evidence: {
         labels: [
-          `Map health ${breach.latestScore.toFixed(3)} vs threshold ${MAP_THRESHOLD}; first below on ${breach.firstBelow}`,
+          `Map health ${formatMapScore(breach.latestScore)} vs threshold ${MAP_THRESHOLD}; first below on ${breach.firstBelow}`,
           `Status ${biLatest.store_status}, renovation mode ${biLatest.renovation_mode}${modeOffFirst ? ` (first off ${modeOffFirst})` : ''}`,
           recheck.dueDate
             ? `Map recheck due ${recheck.dueDate} (${recheck.status.replace('_', ' ')})`
             : 'No map recheck scheduled',
           posCmp.deltaPp !== null
-            ? `Positioning ${formatRatePct(posCmp.current.rate)} (${posCmp.current.numerator}/${posCmp.current.denominator}) vs ${formatRatePct(posCmp.baseline.rate)} (${posCmp.baseline.numerator}/${posCmp.baseline.denominator}) ${pos.label}`
+            ? `Sessions that found a position ${formatRatePct(posCmp.current.rate)} (${posCmp.current.numerator}/${posCmp.current.denominator}) vs ${formatRatePct(posCmp.baseline.rate)} (${posCmp.baseline.numerator}/${posCmp.baseline.denominator}) ${pos.label}`
             : 'Positioning comparison unavailable',
-          `≥100 m positioning ${formatRatePct(walkKpiCmp.current.walk100Positioning)} (${formatPp(walkKpiCmp.walk100DeltaPp)})`,
+          blueLine ?? 'Blue-dot availability comparison unavailable',
+          `≥100 m positioning ${formatRatePct(walkKpiCmp.current.walk100Positioning)} (${formatPpProse(walkKpiCmp.walk100DeltaPp)})`,
           peerRate.rate !== null
             ? `Other ${store.customer} stores ${formatRatePct(peerRate.rate)} (${peerPool.positioned}/${peerPool.sessions}) on ${lastDay}`
             : 'No peer data',
@@ -330,6 +349,10 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
           recheck_due: recheck.dueDate,
           recheck_status: recheck.status,
           mode_off_first: modeOffFirst ?? null,
+          blue_dot_current: blue?.current ?? null,
+          blue_dot_baseline: blue?.baseline ?? null,
+          blue_dot_delta_pp: blue?.deltaPp ?? null,
+          blue_dot_meets: blue?.meetsThreshold ? 1 : 0,
         },
         comparisonLabel: pos.label,
         chart: {
@@ -339,7 +362,8 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
         uncertainty: [
           'Map health fell below threshold before the first observed mode change.',
           'A walk-length residual does not identify the cause of a store map issue.',
-          'The weekly drop was visible before the Hollis Shopper release; associate sessions also worsened.',
+          'Blue-dot availability is a store-day median; it cannot be pooled into a fleet median.',
+          'A delayed first fix and later interruptions can both reduce blue-dot availability.',
           'Data does not establish who changed renovation mode or why.',
         ],
         sources: ['bi_store_daily.csv', 'sessions_daily.csv', 'context_events.csv'],
@@ -362,6 +386,64 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
   }
 
   return issues;
+}
+
+/** Blue-dot-only watches when there is no map-threshold store action for that store. */
+export function detectBlueDotWatches(pack: FilteredPack): IssueRecord[] {
+  const lastDay = pack.lastCompleteDay;
+  // Fold into map actions when map is already below threshold — do not double-count.
+  const storeActions = new Set(
+    pack.bi
+      .filter((b) => b.date === lastDay && b.map_health_score < MAP_THRESHOLD)
+      .map((b) => b.store_id),
+  );
+  const { decliningEligible } = detectBlueDotDeclines(pack);
+  const watches: IssueRecord[] = [];
+
+  for (const b of decliningEligible) {
+    if (storeActions.has(b.storeId)) continue; // folded into store issue — not a second incident
+    const plain = blueDotPlainLanguage(b);
+    watches.push({
+      id: `blue_dot_watch:${b.storeId}`,
+      kind: 'weekly_watch',
+      urgency: 'watch',
+      owner: 'ops',
+      customer: b.customer,
+      storeId: b.storeId,
+      storeName: b.storeName,
+      headline: `${b.storeName} blue-dot availability watch`,
+      summary:
+        plain ??
+        `Blue-dot availability ${formatPpProse(b.deltaPp)} vs the same weekday last week.`,
+      firstSeen: b.currentDate,
+      alertKinds: ['positioning_degradation'],
+      linkedIssueIds: [],
+      evidence: {
+        labels: [
+          `Session time with a reliable blue dot (median) ${formatRatePct(b.current)} on ${b.currentDate} vs ${formatRatePct(b.baseline)} on ${b.baselineDate}`,
+          `Sessions that found a position are tracked separately from blue-dot availability`,
+          `Store sessions ${b.currentSessions} vs ${b.baselineSessions}`,
+          plain ?? '',
+        ].filter(Boolean),
+        counts: {
+          blue_dot_current: b.current,
+          blue_dot_baseline: b.baseline,
+          blue_dot_delta_pp: b.deltaPp,
+          sessions: b.currentSessions,
+          prior_sessions: b.baselineSessions,
+        },
+        comparisonLabel: `vs. same weekday (${b.baselineDate})`,
+        uncertainty: [
+          'Pilot rule: ≥5 pp decline with ≥100 sessions each day.',
+          'Do not average store-day medians across the chain.',
+        ],
+        sources: ['bi_store_daily.csv'],
+        nextCheck: 'Review store map health and session positioning alongside blue-dot availability.',
+      },
+    });
+  }
+
+  return watches;
 }
 
 interface VersionPair {
@@ -631,6 +713,10 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
           new_sessions: newPool.sessions,
           old_positioned: oldPool.positioned,
           old_sessions: oldPool.sessions,
+          new_version: neu.app_version,
+          prior_version: prior.app_version,
+          new_sdk: neu.sdk_version,
+          prior_sdk: prior.sdk_version,
           gap_pp: gap,
           walk_new: walkCmp.current.numerator,
           walk_new_den: walkCmp.current.denominator,

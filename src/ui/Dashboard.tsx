@@ -12,6 +12,9 @@ export function Dashboard({
   morning,
   onMorningChange,
   identityLabel,
+  customers,
+  customerFilter,
+  onCustomerFilterChange,
 }: {
   snapshot: MorningSnapshot;
   mornings: string[];
@@ -19,6 +22,9 @@ export function Dashboard({
   morning: string;
   onMorningChange: (m: string) => void;
   identityLabel: string;
+  customers: string[];
+  customerFilter: string | null;
+  onCustomerFilterChange: (customer: string | null) => void;
 }) {
   const [evidenceIssue, setEvidenceIssue] = useState<IssueRecord | null>(null);
   const [handoffIssue, setHandoffIssue] = useState<IssueRecord | null>(null);
@@ -31,14 +37,50 @@ export function Dashboard({
   const primary = visibleIssues[0];
   const rest = visibleIssues.slice(1);
   const isHq = snapshot.role === 'hollis_hq' || snapshot.role === 'kaasberg_hq';
+  const showCustomerFilter =
+    !isHq && customers.length > 0 && (snapshot.role === 'ops' || snapshot.role === 'mobile');
 
   return (
     <>
       <header className="hero hero-compact">
         <p className="freshness">
           {identityLabel} · {snapshot.morning} · through {snapshot.lastCompleteDay ?? 'n/a'}
-          {snapshot.customerScope ? ` · ${snapshot.customerScope}` : ''}
+          {snapshot.customerScope ? ` · ${snapshot.customerScope}` : ' · All customers'}
         </p>
+        {showCustomerFilter && (
+          <div className="scope-row" role="group" aria-label="Customer scope">
+            <span className="scope-row__label">Customer</span>
+            <div className="demo-bar__choices">
+              <button
+                type="button"
+                className={`chip ${customerFilter === null ? 'is-active' : ''}`}
+                onClick={() => {
+                  onCustomerFilterChange(null);
+                  setEvidenceIssue(null);
+                  setHandoffIssue(null);
+                  setShowAll(false);
+                }}
+              >
+                All customers
+              </button>
+              {customers.map((c) => (
+                <button
+                  key={c}
+                  type="button"
+                  className={`chip ${customerFilter === c ? 'is-active' : ''}`}
+                  onClick={() => {
+                    onCustomerFilterChange(c);
+                    setEvidenceIssue(null);
+                    setHandoffIssue(null);
+                    setShowAll(false);
+                  }}
+                >
+                  {c}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         <h1 className="brand brand-compact">Good Morning</h1>
         <p className="briefing decision">{snapshot.decisionLine}</p>
         {primary && (
@@ -167,6 +209,22 @@ export function Dashboard({
         <button type="button" className="btn btn-secondary" onClick={() => setShowAll(false)}>
           Show top 3
         </button>
+      )}
+
+      {snapshot.rolloutStatuses && snapshot.rolloutStatuses.length > 0 && (
+        <details className="details">
+          <summary>Rollout comparison status</summary>
+          <ul className="highlight-list">
+            {snapshot.rolloutStatuses.map((s) => (
+              <li key={`${s.customer}-${s.platform}`}>
+                <strong>
+                  {s.appName} {s.platform}
+                </strong>{' '}
+                — {s.outcome.replace(/_/g, ' ')}. {s.reason}
+              </li>
+            ))}
+          </ul>
+        </details>
       )}
 
       {snapshot.controls.length > 0 && (
