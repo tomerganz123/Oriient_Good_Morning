@@ -149,7 +149,7 @@ export function sameWeekdayBaseline(
   return {
     current,
     baseline,
-    label: comparisonLabelForSameWeekday(day),
+    label: comparisonLabelForSameWeekday(prior),
   };
 }
 

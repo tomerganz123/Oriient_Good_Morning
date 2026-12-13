@@ -188,6 +188,51 @@ export function buildWeekendSummary(
     });
   }
 
+  // Kaasberg Go Android adoption Fri→Sun when in scope
+  let adoptionLine: string | null = null;
+  const friday = (() => {
+    const d = new Date(saturday + 'T12:00:00');
+    d.setDate(d.getDate() - 1);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  })();
+
+  const kaFilter = (r: { customer: string; platform: string; app_name: string; date: string }) =>
+    r.customer === 'Kaasberg' &&
+    r.platform === 'Android' &&
+    /go/i.test(r.app_name) &&
+    (!customerScope || customerScope === 'Kaasberg');
+
+  if (!customerScope || customerScope === 'Kaasberg') {
+    const friAll = pack.sessions.filter((r) => r.date === friday && kaFilter(r));
+    const sunAll = pack.sessions.filter((r) => r.date === sunday && kaFilter(r));
+    const friNew = friAll.filter((r) => r.app_version === '5.2.0');
+    const sunNew = sunAll.filter((r) => r.app_version === '5.2.0');
+    const friShare = poolSessionsLocal(friAll);
+    const sunShare = poolSessionsLocal(sunAll);
+    const friNewN = poolSessionsLocal(friNew).sessions;
+    const sunNewN = poolSessionsLocal(sunNew).sessions;
+    if (friShare.sessions > 0 && sunShare.sessions > 0) {
+      const friPct = (friNewN / friShare.sessions) * 100;
+      const sunPct = (sunNewN / sunShare.sessions) * 100;
+      const weekendNew = pack.sessions.filter(
+        (r) => (r.date === saturday || r.date === sunday) && kaFilter(r) && r.app_version === '5.2.0',
+      );
+      const weekendNewN = poolSessionsLocal(weekendNew).sessions;
+      const windowNew = pack.sessions.filter(
+        (r) =>
+          r.date >= '2026-12-02' &&
+          r.date <= sunday &&
+          kaFilter(r) &&
+          r.app_version === '5.2.0',
+      );
+      const windowNewN = poolSessionsLocal(windowNew).sessions;
+      adoptionLine = `Kaasberg Go Android 5.2.0 rose from ${friPct.toFixed(1)}% of sessions Friday to ${sunPct.toFixed(1)}% Sunday. ${weekendNewN} new-build sessions over the weekend; ${windowNewN} across Dec 2–${sunday.slice(8)}.`;
+    }
+  }
+
   return {
     saturday,
     sunday,
@@ -197,5 +242,12 @@ export function buildWeekendSummary(
     sunVsPrev,
     weekendVsPrev,
     highlights,
+    adoptionLine,
   };
+}
+
+function poolSessionsLocal(
+  rows: Array<{ sessions: number; positioned_sessions?: number }>,
+): { sessions: number } {
+  return { sessions: rows.reduce((a, r) => a + r.sessions, 0) };
 }

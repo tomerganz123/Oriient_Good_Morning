@@ -205,6 +205,7 @@ export interface WeekendSummary {
   sunVsPrev: ComparisonResult | null;
   weekendVsPrev: ComparisonResult | null;
   highlights: WeekendHighlight[];
+  adoptionLine: string | null;
 }
 
 export interface FactPacket {
@@ -233,20 +234,32 @@ export interface SummaryDraft {
   caveat: string;
 }
 
+export interface ControlComparison {
+  id: string;
+  title: string;
+  detail: string;
+  comparisonLabel: string;
+}
+
 export interface MorningSnapshot {
   morning: string;
   lastCompleteDay: string | null;
   role: RoleId;
   customerScope: string | null;
   briefing: string;
+  decisionLine: string;
   kpis: KpiTile[];
   issues: IssueRecord[];
+  allIssues: IssueRecord[];
   overflowCount: number;
   weekendSummary: WeekendSummary | null;
+  weekendOneLiner: string | null;
   drafts: Record<string, SummaryDraft>;
   packets: Record<string, FactPacket>;
-  /** Product principle shown once on the briefing. */
+  /** Methodology disclosure text — not on the first fold. */
   principle: string;
+  controls: ControlComparison[];
+  secondaryTeamLine: string | null;
 }
 
 /** Optional V2 context — V1 returns empty. */

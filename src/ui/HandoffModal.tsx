@@ -1,23 +1,30 @@
 import { useEffect, useRef, useState } from 'react';
 import type { IssueRecord, SummaryDraft } from './types';
 
+function draftText(issue: IssueRecord, draft: SummaryDraft, isHq?: boolean): string {
+  if (isHq) return `${draft.headline}\n\n${draft.body}`;
+  return `${draft.headline}\n\n${draft.body}\n\nCaveat: ${draft.caveat}\n\nOwner: ${issue.owner}`;
+}
+
 export function HandoffModal({
   issue,
   draft,
+  isHq,
   onClose,
 }: {
   issue: IssueRecord;
   draft: SummaryDraft;
+  isHq?: boolean;
   onClose: () => void;
 }) {
-  const [text, setText] = useState(
-    `${draft.headline}\n\n${draft.body}\n\nCaveat: ${draft.caveat}\n\nOwner: ${issue.owner}\nPath: ${
-      draft.path === 'ai_assisted' ? 'AI-assisted draft' : 'Standard summary'
-    }`,
-  );
+  const [text, setText] = useState(() => draftText(issue, draft, isHq));
   const [toast, setToast] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    setText(draftText(issue, draft, isHq));
+  }, [issue, draft, isHq]);
 
   useEffect(() => {
     closeRef.current?.focus();
@@ -50,8 +57,8 @@ export function HandoffModal({
           </button>
         </div>
         <p className="freshness">
-          Edit before sharing. This does not create a ticket.
-          {draft.unusualLabel ? ` · Change looks ${draft.unusualLabel}` : ''}
+          Edit before sharing. This does not create a ticket
+          {!isHq && draft.unusualLabel ? ` · Change looks ${draft.unusualLabel}` : ''}.
         </p>
         <textarea
           ref={areaRef}

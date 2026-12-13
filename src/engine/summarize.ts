@@ -38,7 +38,7 @@ export function buildFactPacket(
       value: String(issue.evidence.counts.prior_sessions ?? issue.evidence.counts.old_sessions ?? 'n/a'),
     },
   ];
-  if (issue.evidence.assessment?.expectedOverall != null) {
+  if (issue.kind === 'release_review' && issue.evidence.assessment?.expectedOverall != null) {
     baselines.push({
       id: 'b2',
       label: 'mix-adjusted expected positioning',
@@ -69,12 +69,27 @@ export function buildFactPacket(
 
   const calendarContext = weekend
     ? `Monday morning ${morning}; weekend ${weekend.saturday}–${weekend.sunday}; latest daily snapshot ${weekend.sunday}.`
-    : `Morning ${morning}; comparisons use same-weekday baselines unless release concurrent. Distinguish usage mix from technical performance using ≥100 m rates and mix adjustment.`;
+    : `Morning ${morning}. Issue kind ${issue.kind}: use store/map language for store_health and build-associated language for release_review.`;
 
   const nextChecks = [{ id: 'n1', text: issue.evidence.nextCheck }];
   const limitations = issue.evidence.uncertainty;
 
   const body = {
+    issueId: issue.id,
+    role,
+    customerScope,
+    morning,
+    issueKind: issue.kind,
+    facts,
+    baselines,
+    comparisonPeriods,
+    sampleSizes,
+    calendarContext,
+    nextChecks,
+    limitations,
+  };
+
+  return {
     issueId: issue.id,
     role,
     customerScope,
@@ -86,94 +101,96 @@ export function buildFactPacket(
     calendarContext,
     nextChecks,
     limitations,
-  };
-
-  return {
-    ...body,
     unusualOptions: ['unusual', 'expected', 'insufficient'],
     packetHash: hashPacket(body),
   };
 }
 
-function technicalNarrative(issue: IssueRecord): string | null {
+function storeNarrative(issue: IssueRecord): string {
   const a = issue.evidence.assessment;
-  if (!a) return null;
+  const pos = `${formatRatePct(
+    typeof issue.evidence.counts.positioned === 'number' &&
+      typeof issue.evidence.counts.sessions === 'number' &&
+      issue.evidence.counts.sessions > 0
+      ? issue.evidence.counts.positioned / issue.evidence.counts.sessions
+      : null,
+  )}`;
+  const prior = `${formatRatePct(
+    typeof issue.evidence.counts.prior_positioned === 'number' &&
+      typeof issue.evidence.counts.prior_sessions === 'number' &&
+      issue.evidence.counts.prior_sessions > 0
+      ? issue.evidence.counts.prior_positioned / issue.evidence.counts.prior_sessions
+      : null,
+  )}`;
+  return [
+    `Recheck ${issue.storeName ?? 'this store'} today.`,
+    `Positioning moved from ${prior} to ${pos} ${issue.evidence.comparisonLabel ?? ''}.`.trim(),
+    issue.evidence.counts.recheck_due
+      ? `The ${issue.evidence.counts.recheck_due} map check is ${String(issue.evidence.counts.recheck_status).replace('_', ' ')}.`
+      : '',
+    a?.summary ?? '',
+    `Next: ${issue.evidence.nextCheck}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
-  const overall = issue.evidence.counts;
-  const parts: string[] = [];
+function releaseNarrative(issue: IssueRecord, role: RoleId): string {
+  const a = issue.evidence.assessment;
+  const cur =
+    typeof issue.evidence.counts.new_positioned === 'number' &&
+    typeof issue.evidence.counts.new_sessions === 'number'
+      ? issue.evidence.counts.new_positioned / issue.evidence.counts.new_sessions
+      : null;
+  const base =
+    typeof issue.evidence.counts.old_positioned === 'number' &&
+    typeof issue.evidence.counts.old_sessions === 'number'
+      ? issue.evidence.counts.old_positioned / issue.evidence.counts.old_sessions
+      : null;
 
-  if (typeof overall.gap_pp === 'number' || typeof overall.new_sessions === 'number') {
-    const cur = formatRatePct(
-      typeof overall.new_positioned === 'number' && typeof overall.new_sessions === 'number'
-        ? overall.new_positioned / overall.new_sessions
-        : null,
-    );
-    const base = formatRatePct(
-      typeof overall.old_positioned === 'number' && typeof overall.old_sessions === 'number'
-        ? overall.old_positioned / overall.old_sessions
-        : null,
-    );
-    if (cur !== 'n/a' && base !== 'n/a') {
-      parts.push(`Positioning success moved from ${base} to ${cur}.`);
-    }
+  if (role === 'hollis_hq' || role === 'kaasberg_hq') {
+    return [
+      `Fewer shoppers found a reliable location on ${issue.platform ?? 'the latest app update'}.`,
+      `Positioning ${formatRatePct(cur)} vs ${formatRatePct(base)} on the previous build.`,
+      `Ask your mobile lead to review the latest update before expanding it.`,
+    ].join(' ');
   }
 
   const walkRow = issue.evidence.walkMetrics?.find((w) => w.id === 'walk100');
-  if (walkRow) {
-    parts.push(
-      `The decline persists among sessions walking at least 100 meters (${walkRow.baseline} → ${walkRow.current}, ${walkRow.delta}).`,
-    );
-  }
-
-  const dur = issue.evidence.walkMetrics?.find((w) => w.id === 'duration');
-  if (dur && dur.delta !== 'n/a') {
-    parts.push(`Session duration changed ${dur.delta}.`);
-  }
-
-  if (a.mixExplainedPp !== null && a.residualPp !== null) {
-    parts.push(
-      `Assessment: Changes in walking-distance distribution explain about ${formatPp(a.mixExplainedPp)} of the overall decline under a mix-held calculation (expected ${formatRatePct(a.expectedOverall)}). Residual ${formatPp(a.residualPp)} points to a release-related technical issue rather than usage mix alone.`,
-    );
-  } else {
-    parts.push(`Assessment: ${a.summary}`);
-  }
-
-  parts.push(`Recommended action: ${issue.evidence.nextCheck}`);
-  return parts.join(' ');
+  const parts = [
+    `Positioning success declined from ${formatRatePct(base)} to ${formatRatePct(cur)}.`,
+    walkRow
+      ? `The decline persists among sessions walking at least 100 meters (${walkRow.baseline} → ${walkRow.current}).`
+      : '',
+    a?.mixExplainedPp != null && a.residualPp != null
+      ? `Walk-length mix explains about ${formatPp(a.mixExplainedPp)}; residual ${formatPp(a.residualPp)} vs mix-adjusted ${formatRatePct(a.expectedOverall)}. Behavior is associated with this build; root cause is unconfirmed.`
+      : a?.summary ?? '',
+    `Recommended action: ${issue.evidence.nextCheck}`,
+  ];
+  return parts.filter(Boolean).join(' ');
 }
 
 export function deterministicDraft(
   issue: IssueRecord,
   packet: FactPacket,
   unusual: 'unusual' | 'expected' | 'insufficient' = 'unusual',
+  role: RoleId = packet.role,
 ): SummaryDraft {
-  const narrative = technicalNarrative(issue);
   const factIds = packet.facts.slice(0, 4).map((f) => f.id);
-
-  if (narrative) {
-    return {
-      path: 'standard',
-      headline: issue.headline,
-      body: narrative,
-      unusualLabel: unusual,
-      factIds,
-      nextCheckId: 'n1',
-      caveat: packet.limitations[0] ?? 'Review evidence before acting.',
-    };
-  }
-
-  const bodyParts = packet.facts.slice(0, 3).map((f) => f.text);
-  const unusualText =
-    unusual === 'expected'
-      ? 'Relative to the same-weekday baseline this looks consistent with expected usage.'
-      : unusual === 'insufficient'
-        ? 'Sample sizes are insufficient for a firm unusual/expected call.'
-        : 'Relative to the calculated baseline this change looks unusual and warrants review.';
+  const body =
+    issue.kind === 'store_health'
+      ? storeNarrative(issue)
+      : issue.kind === 'release_review'
+        ? releaseNarrative(issue, role)
+        : `${packet.facts
+            .slice(0, 3)
+            .map((f) => f.text)
+            .join(' ')} Next: ${issue.evidence.nextCheck}`;
 
   return {
     path: 'standard',
     headline: issue.headline,
-    body: `${bodyParts.join(' ')} ${unusualText} Next: ${issue.evidence.nextCheck}`,
+    body,
     unusualLabel: unusual,
     factIds,
     nextCheckId: 'n1',
@@ -190,7 +207,6 @@ export interface AiSelection {
   packetHash: string;
 }
 
-/** Validate a constrained AI selection against the packet; fall back if invalid. */
 export function applyAiSelection(
   issue: IssueRecord,
   packet: FactPacket,
@@ -207,46 +223,15 @@ export function applyAiSelection(
     return deterministicDraft(issue, packet, 'insufficient');
   }
 
-  const narrative = technicalNarrative(issue);
-  const next =
-    packet.nextChecks.find((n) => n.id === selection.nextCheckId)?.text ??
-    issue.evidence.nextCheck;
-
-  if (narrative) {
-    return {
-      path: 'ai_assisted',
-      headline: issue.headline,
-      body: narrative,
-      unusualLabel: selection.unusual,
-      factIds: selection.factIds,
-      nextCheckId: selection.nextCheckId,
-      caveat: packet.limitations[0] ?? 'Human review required before communicating.',
-    };
-  }
-
-  const facts = selection.factIds
-    .map((id) => packet.facts.find((f) => f.id === id)?.text)
-    .filter(Boolean);
-
-  const unusualText =
-    selection.unusual === 'expected'
-      ? 'This appears consistent with expected calendar or usage behavior.'
-      : selection.unusual === 'insufficient'
-        ? 'Evidence is insufficient to judge unusual vs expected.'
-        : 'This appears unusual relative to the provided baseline after separating usage mix from technical performance.';
-
+  const draft = deterministicDraft(issue, packet, selection.unusual);
   return {
+    ...draft,
     path: 'ai_assisted',
-    headline: issue.headline,
-    body: `${facts.join(' ')} ${unusualText} Next: ${next}`,
-    unusualLabel: selection.unusual,
     factIds: selection.factIds,
     nextCheckId: selection.nextCheckId,
-    caveat: packet.limitations[0] ?? 'Human review required before communicating.',
   };
 }
 
-/** Build-time curated selections grounded in packets (no runtime model). */
 export function curatedAiSelections(
   packets: Record<string, FactPacket>,
   issues: IssueRecord[],
@@ -254,15 +239,14 @@ export function curatedAiSelections(
   const out: Record<string, AiSelection> = {};
   for (const [issueId, packet] of Object.entries(packets)) {
     const issue = issues.find((i) => i.id === issueId);
-    const interp = issue?.evidence.assessment?.interpretation;
     const unusual: AiSelection['unusual'] =
-      interp === 'investigate_usage' || interp === 'normal' || interp === 'engagement_or_termination'
-        ? 'expected'
-        : interp === 'insufficient_evidence'
-          ? 'insufficient'
+      issue?.kind === 'store_health'
+        ? 'unusual'
+        : issue?.evidence.assessment?.interpretation === 'investigate_usage'
+          ? 'expected'
           : 'unusual';
     out[issueId] = {
-      headlineTemplateId: 'behavior_vs_technical',
+      headlineTemplateId: issue?.kind === 'store_health' ? 'store_map' : 'release_build',
       factIds: packet.facts.slice(0, 4).map((f) => f.id),
       nextCheckId: 'n1',
       unusual,

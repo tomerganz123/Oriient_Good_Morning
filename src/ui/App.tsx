@@ -48,6 +48,8 @@ export function App() {
       return;
     }
     let cancelled = false;
+    // Clear previous identity content immediately so no cross-customer bleed while loading.
+    setSnapshot(null);
     setLoading(true);
     (async () => {
       try {
@@ -98,7 +100,7 @@ export function App() {
   return (
     <div className="app-shell">
       <div className="demo-bar">
-        <span className="demo-bar__label">Demo identity</span>
+        <span className="demo-bar__label">Tomer Ganz Assignment</span>
         <div className="demo-bar__choices">
           {(Object.keys(ROLE_LABELS) as RoleId[]).map((id) => (
             <button
@@ -117,6 +119,7 @@ export function App() {
       {error && <p className="freshness">{error}</p>}
       {snapshot && manifest && morning && (
         <Dashboard
+          key={`${role}-${morning}`}
           snapshot={snapshot}
           mornings={manifest.mornings}
           defaultMorning={manifest.defaultMorning}

@@ -84,8 +84,30 @@ export function isMonday(iso: string): boolean {
 }
 
 export function comparisonLabelForSameWeekday(iso: string): string {
-  const name = dayName(iso);
-  return `vs. last ${name}`;
+  return `vs. ${formatShortDate(iso)}`;
+}
+
+/** e.g. 2026-11-29 → "Sun, Nov 29" */
+export function formatShortDate(iso: string): string {
+  const d = parseLocalDate(iso);
+  const wd = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()];
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][
+    d.getMonth()
+  ];
+  return `${wd}, ${mon} ${d.getDate()}`;
+}
+
+/** Parse planned calendar dates from event text like "Map recheck due Dec 4." */
+export function parsePlannedDateFromText(text: string, referenceYear: number): string | null {
+  const iso = text.match(/(\d{4}-\d{2}-\d{2})/);
+  if (iso) return iso[1];
+  const m = text.match(
+    /\b(?:due\s+)?((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\.?\s+\d{1,2})\b/i,
+  );
+  if (!m) return null;
+  const parsed = new Date(`${m[1]}, ${referenceYear}`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return formatLocalDate(parsed);
 }
 
 export function comparisonLabelForPreviousWeekend(): string {

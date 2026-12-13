@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import type { IssueRecord, MorningSnapshot } from './types';
 import { KpiRow } from './KpiRow';
-import { WeekendPanel } from './WeekendPanel';
 import { IssueCard } from './IssueCard';
 import { EvidencePanel } from './EvidencePanel';
 import { HandoffModal } from './HandoffModal';
@@ -24,31 +23,74 @@ export function Dashboard({
   const [evidenceIssue, setEvidenceIssue] = useState<IssueRecord | null>(null);
   const [handoffIssue, setHandoffIssue] = useState<IssueRecord | null>(null);
   const [showHistory, setShowHistory] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [showWeekend, setShowWeekend] = useState(false);
+  const [showMethod, setShowMethod] = useState(false);
 
-  const primary = snapshot.issues[0];
-  const secondary = snapshot.issues.slice(1);
+  const visibleIssues = showAll ? snapshot.allIssues : snapshot.issues;
+  const primary = visibleIssues[0];
+  const rest = visibleIssues.slice(1);
+  const isHq = snapshot.role === 'hollis_hq' || snapshot.role === 'kaasberg_hq';
 
   return (
     <>
-      <header className="hero">
+      <header className="hero hero-compact">
         <p className="freshness">
-          {identityLabel} · Morning {snapshot.morning} · Data through{' '}
-          {snapshot.lastCompleteDay ?? 'n/a'}
-          {snapshot.customerScope ? ` · ${snapshot.customerScope} only` : ''}
+          {identityLabel} · {snapshot.morning} · through {snapshot.lastCompleteDay ?? 'n/a'}
+          {snapshot.customerScope ? ` · ${snapshot.customerScope}` : ''}
         </p>
-        <h1 className="brand">Good Morning</h1>
-        <p className="briefing">{snapshot.briefing}</p>
-        <p className="freshness" style={{ maxWidth: '40rem' }}>
-          {snapshot.principle}
-        </p>
+        <h1 className="brand brand-compact">Good Morning</h1>
+        <p className="briefing decision">{snapshot.decisionLine}</p>
+        {primary && (
+          <div className="issue-actions decision-actions">
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => setEvidenceIssue(primary)}
+            >
+              Review evidence
+            </button>
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setHandoffIssue(primary)}
+            >
+              Prepare handoff
+            </button>
+          </div>
+        )}
+        {snapshot.secondaryTeamLine && (
+          <p className="freshness" style={{ marginTop: '0.5rem' }}>
+            {snapshot.secondaryTeamLine}
+          </p>
+        )}
       </header>
 
       <KpiRow kpis={snapshot.kpis} />
 
-      {snapshot.weekendSummary && <WeekendPanel weekend={snapshot.weekendSummary} />}
+      {snapshot.weekendOneLiner && (
+        <details
+          className="details weekend-disclosure"
+          open={showWeekend}
+          onToggle={(e) => setShowWeekend((e.target as HTMLDetailsElement).open)}
+        >
+          <summary>Weekend recap</summary>
+          <p>{snapshot.weekendOneLiner}</p>
+          {snapshot.weekendSummary && !isHq && (
+            <ul className="highlight-list">
+              {snapshot.weekendSummary.highlights.slice(0, 5).map((h, i) => (
+                <li key={`${h.kind}-${i}`}>
+                  <strong style={{ textTransform: 'capitalize' }}>{h.kind}</strong> — {h.title}.{' '}
+                  {h.detail}
+                </li>
+              ))}
+            </ul>
+          )}
+        </details>
+      )}
 
       <div className="section-head">
-        <h2>What needs attention</h2>
+        <h2>Priority</h2>
         <div className="issue-actions">
           <button
             type="button"
@@ -80,6 +122,7 @@ export function Dashboard({
                 onMorningChange(m);
                 setEvidenceIssue(null);
                 setHandoffIssue(null);
+                setShowAll(false);
               }}
             >
               {m}
@@ -93,6 +136,7 @@ export function Dashboard({
           issue={primary}
           draft={snapshot.drafts[primary.id]}
           primary
+          hideDuplicateActions
           onEvidence={() => setEvidenceIssue(primary)}
           onHandoff={() => setHandoffIssue(primary)}
         />
@@ -100,7 +144,7 @@ export function Dashboard({
         <p className="freshness">No ranked issues for this scope and morning.</p>
       )}
 
-      {secondary.map((issue) => (
+      {rest.map((issue) => (
         <IssueCard
           key={issue.id}
           issue={issue}
@@ -110,17 +154,64 @@ export function Dashboard({
         />
       ))}
 
-      {snapshot.overflowCount > 0 && (
-        <p className="overflow">+{snapshot.overflowCount} more outside the top three</p>
+      {!showAll && snapshot.overflowCount > 0 && (
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => setShowAll(true)}
+        >
+          Show all {snapshot.allIssues.length}
+        </button>
+      )}
+      {showAll && snapshot.allIssues.length > 3 && (
+        <button type="button" className="btn btn-secondary" onClick={() => setShowAll(false)}>
+          Show top 3
+        </button>
       )}
 
+      {snapshot.controls.length > 0 && (
+        <section className="controls-block">
+          <h2 className="section-head" style={{ display: 'block' }}>
+            Other rollout comparisons
+          </h2>
+          {snapshot.controls.map((c) => (
+            <article key={c.id} className="issue-card is-secondary">
+              <h3>{c.title}</h3>
+              <p>{c.detail}</p>
+              <p className="freshness">{c.comparisonLabel}</p>
+            </article>
+          ))}
+        </section>
+      )}
+
+      <details
+        className="details"
+        open={showMethod}
+        onToggle={(e) => setShowMethod((e.target as HTMLDetailsElement).open)}
+      >
+        <summary>How these measures work</summary>
+        <p>{snapshot.principle}</p>
+        <ul>
+          {snapshot.kpis.map((k) => (
+            <li key={k.id}>
+              <strong>{k.label}:</strong> {k.methodology}
+            </li>
+          ))}
+        </ul>
+      </details>
+
       {evidenceIssue && (
-        <EvidencePanel issue={evidenceIssue} onClose={() => setEvidenceIssue(null)} />
+        <EvidencePanel
+          issue={evidenceIssue}
+          isHq={isHq}
+          onClose={() => setEvidenceIssue(null)}
+        />
       )}
       {handoffIssue && snapshot.drafts[handoffIssue.id] && (
         <HandoffModal
           issue={handoffIssue}
           draft={snapshot.drafts[handoffIssue.id]}
+          isHq={isHq}
           onClose={() => setHandoffIssue(null)}
         />
       )}

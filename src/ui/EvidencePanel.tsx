@@ -3,9 +3,11 @@ import type { IssueRecord } from './types';
 
 export function EvidencePanel({
   issue,
+  isHq,
   onClose,
 }: {
   issue: IssueRecord;
+  isHq?: boolean;
   onClose: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -123,9 +125,15 @@ export function EvidencePanel({
                   chart.kind === 'map_trend'
                     ? Math.max(0, Math.min(100, v * 100))
                     : Math.max(0, Math.min(100, v));
+                const label =
+                  chart.kind === 'version_compare'
+                    ? p.label
+                    : p.label.length > 10
+                      ? p.label.slice(5)
+                      : p.label;
                 return (
                   <div className="chart-bar" key={`${p.label}-${p.series ?? ''}`}>
-                    <span>{p.label.slice(5) || p.label}</span>
+                    <span>{label}</span>
                     <div className="chart-bar__track">
                       <div className="chart-bar__fill" style={{ width: `${width}%` }} />
                     </div>
@@ -169,10 +177,12 @@ export function EvidencePanel({
           </ul>
         </section>
 
-        <section>
-          <h3>Sources</h3>
-          <p>{issue.evidence.sources.join(', ')}</p>
-        </section>
+        {!isHq && issue.evidence.sources.length > 0 && (
+          <section>
+            <h3>Sources</h3>
+            <p>{issue.evidence.sources.join(', ')}</p>
+          </section>
+        )}
 
         <section>
           <h3>Proposed next check</h3>
@@ -182,11 +192,17 @@ export function EvidencePanel({
         <details className="details">
           <summary>Supporting counts</summary>
           <ul>
-            {Object.entries(issue.evidence.counts).map(([k, v]) => (
-              <li key={k}>
-                {k}: {v === null ? 'n/a' : String(v)}
-              </li>
-            ))}
+            {Object.entries(issue.evidence.counts)
+              .filter(([k]) =>
+                isHq
+                  ? !/sensor|timeout|residual|mix_|expected_|mode_off|recheck_status/i.test(k)
+                  : true,
+              )
+              .map(([k, v]) => (
+                <li key={k}>
+                  {k.replace(/_/g, ' ')}: {v === null ? 'n/a' : typeof v === 'number' ? (Number.isInteger(v) ? v : Number(v.toFixed(1))) : String(v)}
+                </li>
+              ))}
           </ul>
         </details>
       </aside>

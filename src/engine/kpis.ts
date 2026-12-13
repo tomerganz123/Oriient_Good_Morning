@@ -1,4 +1,4 @@
-import { sameWeekdayOneWeekEarlier } from './calendar';
+import { formatShortDate, sameWeekdayOneWeekEarlier } from './calendar';
 import { comparePositioning, poolSessions, sameWeekdayBaseline } from './compare';
 import {
   detectReleaseReviews,
@@ -7,7 +7,7 @@ import {
   type StoreWatchResult,
 } from './detect';
 import { formatPp, formatRatePct, rate } from './rates';
-import type { FilteredPack, KpiTile, RoleId } from './types';
+import type { ControlComparison, FilteredPack, KpiTile, RoleId } from './types';
 import { MAP_THRESHOLD, WEEKLY_WATCH_MIN_SESSIONS } from './types';
 
 function shopperFilter(appName: string): boolean {
@@ -16,6 +16,67 @@ function shopperFilter(appName: string): boolean {
 
 function associateFilter(appName: string): boolean {
   return /associate/i.test(appName);
+}
+
+/** Shopper/Go platform rollouts whose first-seen version appears after dataset open in available data. */
+export function observedShopperRollouts(pack: FilteredPack): Array<{
+  customer: string;
+  bundle_id: string;
+  platform: string;
+  app_name: string;
+  firstSeen: string;
+}> {
+  // Opening dataset day = earliest session date in this filtered pack's source window.
+  // Versions first seen on that day are baseline, not rollouts.
+  const openingDay =
+    [...new Set(pack.sessions.map((s) => s.date))].sort()[0] ?? '2026-11-09';
+  const firstSeen = new Map<
+    string,
+    {
+      customer: string;
+      bundle_id: string;
+      platform: string;
+      app_name: string;
+      app_version: string;
+      sdk_version: string;
+      firstSeen: string;
+    }
+  >();
+  const sorted = [...pack.sessions].sort((a, b) => a.date.localeCompare(b.date));
+  for (const s of sorted) {
+    if (!shopperFilter(s.app_name)) continue;
+    const key = `${s.customer}|${s.bundle_id}|${s.platform}|${s.app_version}|${s.sdk_version}`;
+    if (!firstSeen.has(key)) {
+      firstSeen.set(key, {
+        customer: s.customer,
+        bundle_id: s.bundle_id,
+        platform: s.platform,
+        app_name: s.app_name,
+        app_version: s.app_version,
+        sdk_version: s.sdk_version,
+        firstSeen: s.date,
+      });
+    }
+  }
+  // Also need absolute first-seen from full history available in pack — opening day of the dataset
+  // is Nov 9 even when morning is later; use fixed pack open so early versions aren't "new".
+  const datasetOpen = '2026-11-09';
+  void openingDay;
+  const newPairs = [...firstSeen.values()].filter((v) => v.firstSeen > datasetOpen);
+  const platforms = new Map<string, (typeof newPairs)[0]>();
+  for (const v of newPairs) {
+    const pk = `${v.customer}|${v.bundle_id}|${v.platform}`;
+    if (!platforms.has(pk) || v.firstSeen < platforms.get(pk)!.firstSeen) {
+      platforms.set(pk, v);
+    }
+  }
+  return [...platforms.values()].map((v) => ({
+    customer: v.customer,
+    bundle_id: v.bundle_id,
+    platform: v.platform,
+    app_name: v.app_name,
+    firstSeen: v.firstSeen,
+  }));
 }
 
 export function buildOpsKpis(
@@ -48,14 +109,15 @@ export function buildOpsKpis(
   const storeIssues = detectStoreHealth(pack);
   const overdue = storeIssues.filter((i) => i.alertKinds.includes('recheck_overdue')).length;
 
-  const label = storeWatches[0]?.comparisonLabel ?? `vs. last ${lastDay}`;
+  const prior = sameWeekdayOneWeekEarlier(lastDay);
+  const label = `vs. ${formatShortDate(prior)}`;
 
   return [
     {
       id: 'map_threshold',
       label: 'Stores meeting map threshold',
       value: `${meeting} of ${total}`,
-      target: `Aim for all ≥ ${MAP_THRESHOLD}`,
+      target: `All ≥ ${MAP_THRESHOLD}`,
       comparisonLabel: 'absolute threshold',
       methodology:
         'Count of stores whose latest complete-day map_health_score is at or above 0.70.',
@@ -78,7 +140,7 @@ export function buildOpsKpis(
       target: 'Zero',
       comparisonLabel: 'vs. planned recheck date',
       methodology:
-        'Recheck is overdue only after the planned date when the event says the check was not done.',
+        'Recheck due date comes from map_recheck_due or the planned date in renovation details — not the renovation start date. Overdue only after that day when marked incomplete.',
       tone: overdue ? 'action' : 'ok',
     },
   ];
@@ -86,16 +148,11 @@ export function buildOpsKpis(
 
 export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
   const releases = detectReleaseReviews(pack);
-  // Three platform rollouts in coverage: Kaasberg Go Android (new), and others watched
-  // Count distinct customer|bundle|platform with any new version in first-week window among 4 apps / platforms of interest
-  const platforms = new Set(
-    pack.sessions
-      .filter((s) => /shopper|go/i.test(s.app_name))
-      .map((s) => `${s.customer}|${s.bundle_id}|${s.platform}`),
-  );
-  // Plan: 1 of 3 platform rollouts meeting release review — Kaasberg Go Android
+  const observed = observedShopperRollouts(pack);
+  const rolloutDenom = Math.max(observed.length, releases.length > 0 ? releases.length : 0);
+  // Pending = observed rollouts not yet meeting review/watch thresholds still count in denom
+  const denom = observed.length > 0 ? observed.length : rolloutDenom;
   const reviewActions = releases.filter((r) => r.urgency === 'action');
-  const rolloutDenom = 3;
 
   let worstGap: number | null = null;
   let worstSensor: number | null = null;
@@ -121,18 +178,19 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
     }
   }
 
-  void platforms;
+  const pending = Math.max(0, denom - releases.length);
 
   return [
     {
       id: 'rollout_regressions',
       label: 'Platform rollouts meeting release review',
-      value: `${reviewActions.length} of ${rolloutDenom}`,
+      value: `${reviewActions.length} of ${denom}`,
       target: 'Zero regressions',
       comparisonLabel: 'vs. previous app version',
       methodology:
-        'First-week concurrent prior build on live store-days with confirmation rules.',
+        'Denominator counts shopper/Go platform rollouts first observed in data available before this morning. Future releases are excluded. Pending comparisons without enough concurrent volume are noted separately.',
       tone: reviewActions.length ? 'action' : 'ok',
+      detail: pending > 0 ? `${pending} pending comparison${pending > 1 ? 's' : ''}` : undefined,
     },
     {
       id: 'largest_loss',
@@ -146,7 +204,7 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
     {
       id: 'sensor_rise',
       label: 'Largest sensor restart error increase',
-      value: worstSensor !== null ? formatPp(worstSensor) : 'n/a',
+      value: worstSensor !== null ? formatPp(worstSensor, 1) : 'n/a',
       target: 'Aim for no increase; +3 pp corroborates',
       comparisonLabel: 'vs. previous app version',
       methodology: 'SENSORS_FAILED_TO_RESTART count / sessions, new vs prior concurrent build.',
@@ -172,7 +230,7 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
   }
 
   const prior = sameWeekdayOneWeekEarlier(lastDay);
-  const label = `vs. last ${prior}`;
+  const label = `vs. ${formatShortDate(prior)}`;
 
   const shopperCur = pack.sessions.filter(
     (r) => r.date === lastDay && r.customer === customer && shopperFilter(r.app_name),
@@ -204,7 +262,7 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
       target: formatPp(shopperCmp.deltaPp),
       comparisonLabel: label,
       methodology:
-        'Pooled positioned/sessions for shopper apps on the latest day vs the same weekday one week earlier. Not compared to associate apps.',
+        'All shopper sessions on the latest day vs the same weekday one week earlier — not a single Android build window.',
       tone:
         shopperCmp.deltaPp !== null && shopperCmp.deltaPp <= -5 ? 'watch' : 'neutral',
     },
@@ -215,7 +273,7 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
       target: formatPp(assocCmp.deltaPp),
       comparisonLabel: label,
       methodology:
-        'Pooled positioned/sessions for associate apps vs the same weekday one week earlier. Usage mix differs from shopper apps.',
+        'Associate apps vs the same weekday one week earlier. Usage mix differs from shopper apps.',
       tone: 'neutral',
     },
     {
@@ -224,11 +282,43 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
       value: `${declining.length} of ${eligible.length} eligible`,
       target: 'Aim for zero',
       comparisonLabel: label,
-      methodology: `≥5 pp positioning drop with ≥${WEEKLY_WATCH_MIN_SESSIONS} sessions. Low-volume listed separately.`,
+      methodology: `≥5 pp positioning drop with ≥${WEEKLY_WATCH_MIN_SESSIONS} sessions. Low-volume / pilot stores listed separately.`,
       tone: declining.length ? 'watch' : 'ok',
-      detail: lowVol.length ? `${lowVol.length} low-volume` : undefined,
+      detail: lowVol.length ? `${lowVol.length} low-volume / pilot` : undefined,
     },
   ];
+}
+
+export function buildHollisSdkControl(pack: FilteredPack): ControlComparison | null {
+  const lastDay = pack.lastCompleteDay;
+  if (!lastDay || lastDay < '2026-11-30') return null;
+  const windowStart = '2026-11-30';
+  const windowEnd = lastDay < '2026-12-06' ? lastDay : '2026-12-06';
+  const live = (date: string, storeId: string) =>
+    pack.bi.find((b) => b.date === date && b.store_id === storeId)?.store_status === 'Live';
+
+  const rows = pack.sessions.filter(
+    (r) =>
+      r.customer === 'Hollis Market' &&
+      r.platform === 'Android' &&
+      /shopper/i.test(r.app_name) &&
+      r.date >= windowStart &&
+      r.date <= windowEnd &&
+      live(r.date, r.store_id),
+  );
+  const neu = rows.filter((r) => r.app_version === '24.48');
+  const old = rows.filter((r) => r.app_version === '24.46');
+  if (!neu.length || !old.length) return null;
+  const n = poolSessions(neu);
+  const o = poolSessions(old);
+  const nr = rate(n.positioned, n.sessions);
+  const or_ = rate(o.positioned, o.sessions);
+  return {
+    id: 'hollis_android_2448_control',
+    title: 'Hollis Shopper Android 24.48 control',
+    detail: `Across five live Hollis stores, ${formatRatePct(nr.rate)} (${n.positioned}/${n.sessions}) on 24.48 vs ${formatRatePct(or_.rate)} (${o.positioned}/${o.sessions}) on 24.46 during ${windowStart}–${windowEnd}. Both ship SDK 4.8.0 — weakens a universal SDK claim.`,
+    comparisonLabel: 'vs. previous app version (same dates)',
+  };
 }
 
 export function buildKpis(pack: FilteredPack, role: RoleId): KpiTile[] {

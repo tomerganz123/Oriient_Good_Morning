@@ -1,4 +1,4 @@
-import { sameWeekdayOneWeekEarlier } from './calendar';
+import { parsePlannedDateFromText, sameWeekdayOneWeekEarlier } from './calendar';
 import {
   comparePositioning,
   compareWalkPositioning,
@@ -136,40 +136,62 @@ function recheckStatus(
   pack: FilteredPack,
   storeId: string,
   lastDay: string,
-): { dueDate: string | null; overdue: boolean; planned: boolean; details: string } {
-  const dueEvent = pack.events.find(
-    (e) =>
-      e.store_id === storeId &&
-      (e.type === 'map_recheck_due' || /recheck due/i.test(e.title + e.details)),
+): {
+  dueDate: string | null;
+  overdue: boolean;
+  planned: boolean;
+  dueToday: boolean;
+  status: 'none' | 'planned' | 'due_today' | 'overdue';
+  details: string;
+} {
+  // Prefer explicit map_recheck_due event date as the due calendar day (not renovation_start.date).
+  const recheckEvent = pack.events.find(
+    (e) => e.store_id === storeId && e.type === 'map_recheck_due',
   );
-  // Nov 20 renovation supplies planned Dec 4 check
   const reno = pack.events.find(
     (e) => e.store_id === storeId && e.type === 'renovation_start',
   );
-  let dueDate: string | null = null;
-  if (dueEvent) {
-    dueDate = dueEvent.date;
-  } else if (reno && /Dec 4|2026-12-04/i.test(reno.details)) {
-    dueDate = '2026-12-04';
+  const year = Number((lastDay || pack.morning).slice(0, 4));
+  const dueFromReno = reno
+    ? parsePlannedDateFromText(reno.details + ' ' + reno.title, year)
+    : null;
+  // Event creation date of renovation_start is NOT the due date.
+  const dueDate = recheckEvent?.date ?? dueFromReno;
+  if (!dueDate) {
+    return {
+      dueDate: null,
+      overdue: false,
+      planned: false,
+      dueToday: false,
+      status: 'none',
+      details: '',
+    };
   }
-  if (!dueDate) return { dueDate: null, overdue: false, planned: false, details: '' };
 
-  const incomplete =
-    dueEvent?.details.toLowerCase().includes('not done') ||
-    pack.events.some(
-      (e) =>
-        e.store_id === storeId &&
-        e.type === 'map_recheck_due' &&
-        /not done/i.test(e.details),
-    );
-
+  const incomplete = Boolean(
+    recheckEvent && /not done/i.test(recheckEvent.details + recheckEvent.title),
+  );
+  const dueToday = pack.morning === dueDate;
+  // Overdue only after the due calendar day is in the available history and marked incomplete.
   const overdue = lastDay >= dueDate && incomplete;
-  const planned = lastDay < dueDate;
+  const planned = pack.morning < dueDate;
+  const status = overdue
+    ? 'overdue'
+    : dueToday
+      ? 'due_today'
+      : planned
+        ? 'planned'
+        : incomplete
+          ? 'overdue'
+          : 'due_today';
+
   return {
     dueDate,
     overdue,
     planned,
-    details: dueEvent?.details ?? reno?.details ?? '',
+    dueToday,
+    status,
+    details: recheckEvent?.details ?? reno?.details ?? '',
   };
 }
 
@@ -218,7 +240,52 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
       computeWalkKpis(pos.current),
       computeWalkKpis(pos.baseline),
     );
-    const assessment = assessAnomaly(walkKpiCmp);
+
+    const modeOffFirst = pack.bi
+      .filter(
+        (b) =>
+          b.store_id === store.store_id &&
+          b.store_status === 'Renovation' &&
+          b.renovation_mode === 'off',
+      )
+      .map((b) => b.date)
+      .sort()[0];
+
+    const recheckPhrase = recheck.overdue
+      ? `The ${recheck.dueDate} map check is overdue`
+      : recheck.dueToday
+        ? `The ${recheck.dueDate} map check is due today`
+        : recheck.planned
+          ? `Map recheck planned for ${recheck.dueDate}`
+          : '';
+
+    const headline = recheck.overdue
+      ? `Recheck ${store.store_name} today`
+      : `${store.store_name} map health needs attention`;
+
+    const summary = [
+      `Positioning ${formatRatePct(posCmp.current.rate)} vs ${formatRatePct(posCmp.baseline.rate)} ${pos.label} (${formatPp(posCmp.deltaPp)}).`,
+      recheckPhrase ? `${recheckPhrase}${modeOffDuringReno ? ' and renovation mode is off' : ''}.` : modeOffDuringReno ? 'Renovation mode is off during remodel.' : '',
+      `Map health ${breach.latestScore.toFixed(3)} (below ${MAP_THRESHOLD} since ${breach.firstBelow}).`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+
+    // Store issues: map/ops framing only — never treat walk residual as a release diagnosis.
+    const storeAssessment = {
+      interpretation: 'map_ops_review',
+      label: 'Store map and remodel review',
+      summary:
+        `Map health fell below ${MAP_THRESHOLD} on ${breach.firstBelow}, before the first observed mode-off day${modeOffFirst ? ` (${modeOffFirst})` : ''}. ` +
+        `Fewer sessions found a position even among people who walked at least 100 m (${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)}). ` +
+        `Verify the store layout and protection setting. The cause is still unconfirmed.`,
+      overallTrend: walkKpiCmp.overallDeltaPp !== null && walkKpiCmp.overallDeltaPp <= -5 ? 'declining' : 'stable',
+      walk100Trend: walkKpiCmp.walk100DeltaPp !== null && walkKpiCmp.walk100DeltaPp <= -5 ? 'declining' : 'stable',
+      behaviorTrend: 'stable',
+      expectedOverall: null as number | null,
+      mixExplainedPp: null as number | null,
+      residualPp: null as number | null,
+    };
 
     issues.push({
       id: `store_health:${store.store_id}`,
@@ -228,30 +295,25 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
       customer: store.customer,
       storeId: store.store_id,
       storeName: store.store_name,
-      headline: `${store.store_name} map health needs attention`,
-      summary: `Map health ${breach.latestScore.toFixed(3)} (below ${MAP_THRESHOLD}). First below threshold on ${breach.firstBelow}. ${
-        recheck.overdue
-          ? `Map recheck due ${recheck.dueDate} is overdue.`
-          : recheck.planned
-            ? `Map recheck planned for ${recheck.dueDate}.`
-            : ''
-      }${modeOffDuringReno ? ' Renovation mode is off during remodel.' : ''} Positioning ${formatRatePct(walkKpiCmp.current.overallPositioning)} (${formatPp(walkKpiCmp.overallDeltaPp)}); ≥100 m ${formatRatePct(walkKpiCmp.current.walk100Positioning)} (${formatPp(walkKpiCmp.walk100DeltaPp)}).`,
+      headline,
+      summary,
       firstSeen: breach.firstBelow,
       alertKinds,
       linkedIssueIds: [],
       evidence: {
         labels: [
-          `Map ${breach.latestScore.toFixed(3)} vs threshold ${MAP_THRESHOLD}`,
-          `First below on ${breach.firstBelow}`,
-          `Status ${biLatest.store_status}, mode ${biLatest.renovation_mode}`,
+          `Map health ${breach.latestScore.toFixed(3)} vs threshold ${MAP_THRESHOLD}; first below on ${breach.firstBelow}`,
+          `Status ${biLatest.store_status}, renovation mode ${biLatest.renovation_mode}${modeOffFirst ? ` (first off ${modeOffFirst})` : ''}`,
+          recheck.dueDate
+            ? `Map recheck due ${recheck.dueDate} (${recheck.status.replace('_', ' ')})`
+            : 'No map recheck scheduled',
           posCmp.deltaPp !== null
-            ? `Positioning ${formatRatePct(posCmp.current.rate)} (${formatPp(posCmp.deltaPp)} ${pos.label})`
+            ? `Positioning ${formatRatePct(posCmp.current.rate)} (${posCmp.current.numerator}/${posCmp.current.denominator}) vs ${formatRatePct(posCmp.baseline.rate)} (${posCmp.baseline.numerator}/${posCmp.baseline.denominator}) ${pos.label}`
             : 'Positioning comparison unavailable',
           `≥100 m positioning ${formatRatePct(walkKpiCmp.current.walk100Positioning)} (${formatPp(walkKpiCmp.walk100DeltaPp)})`,
           peerRate.rate !== null
-            ? `Peer stores ${formatRatePct(peerRate.rate)} on ${lastDay}`
+            ? `Other ${store.customer} stores ${formatRatePct(peerRate.rate)} (${peerPool.positioned}/${peerPool.sessions}) on ${lastDay}`
             : 'No peer data',
-          `Walk assessment: ${assessment.label}`,
         ],
         counts: {
           map_health: breach.latestScore,
@@ -264,8 +326,10 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
           peer_sessions: peerPool.sessions,
           prior_map: priorBi?.map_health_score ?? null,
           walk100_delta_pp: walkKpiCmp.walk100DeltaPp,
-          mix_explained_pp: assessment.mix.mixExplainedPp,
-          residual_pp: assessment.mix.residualPp,
+          renovation_mode: biLatest.renovation_mode,
+          recheck_due: recheck.dueDate,
+          recheck_status: recheck.status,
+          mode_off_first: modeOffFirst ?? null,
         },
         comparisonLabel: pos.label,
         chart: {
@@ -273,27 +337,26 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
           points: trend.map((t) => ({ label: t.date, value: t.score })),
         },
         uncertainty: [
-          'Decline may have begun before the observed mode change.',
+          'Map health fell below threshold before the first observed mode change.',
+          'A walk-length residual does not identify the cause of a store map issue.',
+          'The weekly drop was visible before the Hollis Shopper release; associate sessions also worsened.',
           'Data does not establish who changed renovation mode or why.',
-          'Map threshold is absolute; walk KPIs explain positioning context, not map score.',
-          assessment.mix.note,
         ],
         sources: ['bi_store_daily.csv', 'sessions_daily.csv', 'context_events.csv'],
-        nextCheck: recheck.overdue
-          ? 'Confirm remodel status and arrange the overdue map recheck.'
+        nextCheck: recheck.overdue || recheck.dueToday
+          ? 'Confirm the current remodel and protective mode with Ops. Arrange the map recheck.'
           : 'Confirm remodel and protective mode with Ops; verify map health trajectory.',
-        assessment: {
-          interpretation: assessment.interpretation,
-          label: assessment.label,
-          summary: assessment.summary,
-          overallTrend: assessment.overallTrend,
-          walk100Trend: assessment.walk100Trend,
-          behaviorTrend: assessment.behaviorTrend,
-          expectedOverall: assessment.mix.expectedOverall,
-          mixExplainedPp: assessment.mix.mixExplainedPp,
-          residualPp: assessment.mix.residualPp,
-        },
-        walkMetrics: walkMetricsForRole(walkKpiCmp, 'ops'),
+        assessment: storeAssessment,
+        walkMetrics: walkMetricsForRole(walkKpiCmp, 'ops').map((m) =>
+          m.id === 'median_m'
+            ? {
+                ...m,
+                label: 'Median meters to position (estimate)',
+                current: `${m.current}*`,
+                baseline: `${m.baseline}*`,
+              }
+            : m,
+        ),
       },
     });
   }
@@ -399,7 +462,7 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
   if (!lastDay) return [];
   const openingDay = [...new Set(pack.sessions.map((s) => s.date))].sort()[0] ?? '2026-11-09';
   // Use absolute pack opening from known dataset start when filtered
-  const datasetOpen = '2026-11-08'; // first-seen after opening dataset day
+  const datasetOpen = '2026-11-09'; // first-seen strictly after opening dataset day
   const newVersions = discoverNewVersions(pack, datasetOpen);
   const issues: IssueRecord[] = [];
   const { groups } = joinSessionsWithLogs(pack.sessions, pack.logs);
