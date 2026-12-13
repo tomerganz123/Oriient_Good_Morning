@@ -1,20 +1,30 @@
+import { dayName } from './calendar';
 import {
   detectBlueDotWatches,
   detectReleaseReviews,
   detectStoreHealth,
   detectWeeklyWatches,
+  issueRankBucket,
   linkAndRankIssues,
+  mergeStoreSignalWatches,
 } from './detect';
 import { buildHollisSdkControl, buildKpis, classifyRolloutOutcomes } from './kpis';
 import { buildWeekendSummary } from './monday';
 import { filterPackAsOf, loadDataPack } from './parse';
 import { formatPp, formatRatePct } from './rates';
+import type { IssueRecord, RolloutStatus } from './types';
 import {
+  filterIssuesByCustomer,
   identityById,
   sanitizeDraftForHq,
+  sanitizeIssueForHq,
   scopeIssues,
   scopePack,
 } from './scope';
+import {
+  attachSessionPerformanceToIssue,
+  buildSessionPerformancePanel,
+} from './sessionPerformance';
 import {
   applyAiSelection,
   buildFactPacket,
@@ -99,38 +109,111 @@ function applyRoleWalkMetrics(
   });
 }
 
+function recheckStatusPhrase(status: unknown, due: unknown): string | null {
+  if (typeof due !== 'string' || !due) return null;
+  if (status === 'overdue') return `The ${due} map check is overdue`;
+  if (status === 'due_today') return `The ${due} map check is due today`;
+  if (status === 'planned') return `The ${due} map check is scheduled`;
+  return `The ${due} map check status is ${String(status)}`;
+}
+
 function decisionLineFor(
   role: RoleId,
   primary: MorningSnapshot['issues'][0] | undefined,
+  opts: {
+    rolloutStatuses: RolloutStatus[];
+    allIssues: IssueRecord[];
+    customerScope: string | null;
+    lastCompleteDay: string | null;
+  },
 ): string {
-  if (!primary) return 'No action required under current detectors.';
-  if (role === 'ops' && primary.kind === 'store_health') {
+  const ownedAction = opts.allIssues.find(
+    (i) =>
+      i.urgency === 'action' &&
+      ((role === 'ops' && i.owner === 'ops') ||
+        (role === 'mobile' && i.owner === 'mobile')),
+  );
+  const ownedWatch = opts.allIssues.find(
+    (i) =>
+      i.urgency === 'watch' &&
+      ((role === 'ops' && i.owner === 'ops') ||
+        (role === 'mobile' && i.owner === 'mobile')),
+  );
+
+  // Mobile with no owned item: lead with scoped rollout status once.
+  if (role === 'mobile' && !ownedAction && !ownedWatch) {
+    const statuses = opts.rolloutStatuses;
+    const needing = statuses.filter(
+      (s) => s.outcome === 'review' || s.outcome === 'watch',
+    );
+    const clear = statuses.filter((s) => s.outcome === 'no_material_decline');
+    const ops = opts.allIssues.find((i) => i.owner === 'ops');
+    let lead: string;
+    if (needing.length === 0 && clear.length > 0) {
+      const label =
+        opts.customerScope === 'Hollis Market'
+          ? 'Neither Hollis Shopper rollout needs review'
+          : opts.customerScope === 'Kaasberg'
+            ? 'No Kaasberg rollout needs review'
+            : 'No shopper rollouts need review';
+      lead = `${label}.`;
+    } else if (needing.length === 0) {
+      lead = 'No rollout needs review under current detectors.';
+    } else {
+      lead = `${needing.length} rollout${needing.length === 1 ? '' : 's'} still need attention.`;
+    }
+    if (ops?.storeName) {
+      lead += ` Ops owns the ${ops.storeName} map check.`;
+    }
+    return lead;
+  }
+
+  const lead = ownedAction ?? ownedWatch ?? primary;
+  if (!lead) return 'No action required under current detectors.';
+
+  if (role === 'ops' && lead.kind === 'store_health') {
     const pos = formatRatePct(
-      typeof primary.evidence.counts.positioned === 'number' &&
-        typeof primary.evidence.counts.sessions === 'number' &&
-        primary.evidence.counts.sessions > 0
-        ? primary.evidence.counts.positioned / primary.evidence.counts.sessions
+      typeof lead.evidence.counts.positioned === 'number' &&
+        typeof lead.evidence.counts.sessions === 'number' &&
+        lead.evidence.counts.sessions > 0
+        ? lead.evidence.counts.positioned / lead.evidence.counts.sessions
         : null,
     );
     const prior = formatRatePct(
-      typeof primary.evidence.counts.prior_positioned === 'number' &&
-        typeof primary.evidence.counts.prior_sessions === 'number' &&
-        primary.evidence.counts.prior_sessions > 0
-        ? primary.evidence.counts.prior_positioned /
-          primary.evidence.counts.prior_sessions
+      typeof lead.evidence.counts.prior_positioned === 'number' &&
+        typeof lead.evidence.counts.prior_sessions === 'number' &&
+        lead.evidence.counts.prior_sessions > 0
+        ? lead.evidence.counts.prior_positioned /
+          lead.evidence.counts.prior_sessions
         : null,
     );
-    const due = primary.evidence.counts.recheck_due;
-    return `Recheck ${primary.storeName} today. Positioning fell from ${prior} to ${pos} since last Sunday. The ${due} map check is overdue and renovation mode is off.`;
+    const weekday =
+      opts.lastCompleteDay != null
+        ? dayName(opts.lastCompleteDay)
+        : 'the same weekday';
+    const recheck = recheckStatusPhrase(
+      lead.evidence.counts.recheck_status,
+      lead.evidence.counts.recheck_due,
+    );
+    const mode = lead.evidence.counts.renovation_mode;
+    const modeBit =
+      mode === 'on' || mode === 'off' ? ` and renovation mode is ${mode}` : '';
+    const dueBit = recheck ? `${recheck}${modeBit}.` : modeBit ? `Renovation mode is ${mode}.` : '';
+    return `Recheck ${lead.storeName} today. Positioning moved from ${prior} to ${pos} since last ${weekday}. ${dueBit}`.trim();
   }
-  if (role === 'mobile' && primary.kind === 'release_review') {
-    const gap = primary.evidence.counts.gap_pp;
-    const sn = primary.evidence.counts.sensor_new;
-    const so = primary.evidence.counts.sensor_old;
-    const ns = primary.evidence.counts.new_sessions;
-    const os = primary.evidence.counts.old_sessions;
-    const newVer = primary.evidence.counts.new_version;
-    const priorVer = primary.evidence.counts.prior_version;
+
+  if (role === 'ops' && lead.kind === 'weekly_watch') {
+    return lead.summary;
+  }
+
+  if (role === 'mobile' && lead.kind === 'release_review') {
+    const gap = lead.evidence.counts.gap_pp;
+    const sn = lead.evidence.counts.sensor_new;
+    const so = lead.evidence.counts.sensor_old;
+    const ns = lead.evidence.counts.new_sessions;
+    const os = lead.evidence.counts.old_sessions;
+    const newVer = lead.evidence.counts.new_version;
+    const priorVer = lead.evidence.counts.prior_version;
     const sensorRise =
       typeof sn === 'number' &&
       typeof so === 'number' &&
@@ -146,27 +229,36 @@ function decisionLineFor(
       typeof priorVer === 'string' && priorVer.length > 0
         ? priorVer
         : 'the prior build';
-    return `Review ${primary.appName ?? 'app'} ${primary.platform ?? ''}${verLabel} before the next rollout step. Positioning fell ${typeof gap === 'number' ? Math.abs(gap).toFixed(1) : 'n/a'} percentage points versus ${versus}${sensorRise !== null ? `, and sensor restart errors rose ${sensorRise.toFixed(1)} points` : ''}. Test pause and resume on both builds.`;
+    if (lead.urgency === 'watch') {
+      return `Watch ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel}. Positioning ${typeof gap === 'number' && Number.isFinite(gap) ? formatPp(gap) : 'Insufficient data'} versus ${versus} with a still-building sample. Keep the counts visible before treating this as a confirmed review.`;
+    }
+    return `Review ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel} before the next rollout step. Positioning fell ${typeof gap === 'number' && Number.isFinite(gap) ? Math.abs(gap).toFixed(1) : 'n/a'} percentage points versus ${versus}${sensorRise !== null && Number.isFinite(sensorRise) ? `, and sensor restart errors rose ${sensorRise.toFixed(1)} points` : ''}. Test pause and resume on both builds.`;
   }
   if (role === 'kaasberg_hq' || role === 'hollis_hq') {
-    return primary.summary;
+    return lead.summary;
   }
-  return `${primary.headline}. Owner: ${primary.owner}.`;
+  return `${lead.headline}. Owner: ${lead.owner}.`;
 }
 
 function secondaryTeamLine(
   role: RoleId,
   issues: MorningSnapshot['issues'],
+  decisionLine: string,
+  primary: IssueRecord | undefined,
 ): string | null {
   if (role === 'ops') {
     const mobile = issues.find((i) => i.owner === 'mobile');
     if (!mobile) return null;
+    if (primary?.owner === 'mobile') return null;
+    if (/Mobile owns/i.test(decisionLine)) return null;
     const gap = mobile.evidence.counts.gap_pp;
-    return `Also: Mobile owns ${mobile.appName ?? 'a release'} ${mobile.platform ?? ''} (${typeof gap === 'number' ? formatPp(gap) : 'review'}).`;
+    return `Also: Mobile owns ${mobile.appName ?? 'a release'} ${mobile.platform ?? ''} (${typeof gap === 'number' && Number.isFinite(gap) ? formatPp(gap) : 'review'}).`;
   }
   if (role === 'mobile') {
     const ops = issues.find((i) => i.owner === 'ops');
     if (!ops) return null;
+    if (/Ops owns/i.test(decisionLine)) return null;
+    if (primary?.owner === 'ops' && primary.kind === 'store_health') return null;
     return `Also: Ops owns ${ops.storeName ?? 'a store map issue'}.`;
   }
   return null;
@@ -212,13 +304,14 @@ export function buildMorningSnapshot(
 
   const scopedStore = scopeIssues(storeIssues, role, customerScope);
   const scopedRelease = scopeIssues(releaseIssues, role, customerScope);
-  const scopedWatches = scopeIssues(
-    [...watches, ...blueWatches],
-    role,
-    customerScope,
+  // Merge raw watches first so HQ sanitize cannot null-out sibling measures.
+  const mergedWatches = mergeStoreSignalWatches(
+    filterIssuesByCustomer([...watches, ...blueWatches], customerScope),
   );
+  const scopedWatches = isHq
+    ? mergedWatches.map(sanitizeIssueForHq)
+    : mergedWatches;
 
-  const allCombined = [...scopedStore, ...scopedRelease, ...scopedWatches];
   const { ranked } = linkAndRankIssues(
     scopedStore,
     scopedRelease,
@@ -226,30 +319,26 @@ export function buildMorningSnapshot(
     identity.ownerBias,
   );
 
-  // Full ranked list for Show all
+  // Full ranked list for Show all (same ownership preference as top-3).
   const fullSorted = (() => {
     const storeHealthIds = new Set(scopedStore.map((i) => i.storeId));
     const filteredWatches = scopedWatches.filter((w) => !storeHealthIds.has(w.storeId));
     const all = [...scopedStore, ...scopedRelease, ...filteredWatches];
-    const rankBucket = (i: (typeof all)[0]) => {
-      const isWatch = i.urgency === 'watch' || i.kind === 'weekly_watch';
-      if (isWatch) return 2;
-      if (identity.ownerBias === 'hq') return 0;
-      const owned =
-        identity.ownerBias === 'ops' ? i.owner === 'ops' : i.owner === 'mobile';
-      return owned ? 0 : 1;
-    };
     return all.sort((a, b) => {
-      const bucket = rankBucket(a) - rankBucket(b);
+      const bucket =
+        issueRankBucket(a, identity.ownerBias) - issueRankBucket(b, identity.ownerBias);
       if (bucket !== 0) return bucket;
       return a.id.localeCompare(b.id);
     });
   })();
 
-  void allCombined;
-
-  const withWalk = applyRoleWalkMetrics(ranked, role);
-  const allWithWalk = applyRoleWalkMetrics(fullSorted, role);
+  const withWalk = applyRoleWalkMetrics(ranked, role).map((i) =>
+    attachSessionPerformanceToIssue(i, pack, role),
+  );
+  const allWithWalk = applyRoleWalkMetrics(fullSorted, role).map((i) =>
+    attachSessionPerformanceToIssue(i, pack, role),
+  );
+  const sessionPerformance = buildSessionPerformancePanel(pack, role, customerScope);
 
   let weekendSummary = buildWeekendSummary(pack, role, customerScope);
   if (weekendSummary && isHq) {
@@ -290,15 +379,30 @@ export function buildMorningSnapshot(
     drafts[issue.id] = draft;
   }
 
-  const primary = withWalk[0];
-  const decision = decisionLineFor(role, primary);
-  const briefing = decision;
-
   const controls =
     role === 'mobile'
       ? [buildHollisSdkControl(pack)].filter(Boolean)
       : [];
   const rolloutStatuses = role === 'mobile' ? classifyRolloutOutcomes(pack) : [];
+
+  const primary = withWalk[0];
+  const decision = decisionLineFor(role, primary, {
+    rolloutStatuses,
+    allIssues: allWithWalk,
+    customerScope,
+    lastCompleteDay: pack.lastCompleteDay,
+  });
+  const briefing = decision;
+  const also = isHq
+    ? null
+    : secondaryTeamLine(role, allWithWalk, decision, primary);
+
+  const leadImpactSentence =
+    primary?.evidence.sessionPerformance?.impactSentence ??
+    (role === 'mobile'
+      ? sessionPerformance.items.find((i) => i.severity === 'investigate' || i.severity === 'watch')
+          ?.block.impactSentence ?? null
+      : null);
 
   return {
     morning,
@@ -317,8 +421,10 @@ export function buildMorningSnapshot(
     packets,
     principle: PRINCIPLE,
     controls: controls as MorningSnapshot['controls'],
-    secondaryTeamLine: isHq ? null : secondaryTeamLine(role, allWithWalk),
+    secondaryTeamLine: also,
     rolloutStatuses,
+    sessionPerformance,
+    leadImpactSentence,
   };
 }
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { IssueRecord } from './types';
+import { SessionPerformanceBlockView } from './SessionPerformance';
 
 export function EvidencePanel({
   issue,
@@ -43,6 +44,19 @@ export function EvidencePanel({
             {issue.platform ? ` · ${issue.platform}` : ''}
           </p>
         </section>
+
+        {issue.evidence.sessionPerformance && (
+          <section>
+            <h3>Session performance</h3>
+            {issue.kind === 'release_review' && (
+              <p className="freshness">
+                Daily change across all versions for this app and platform — separate from the
+                new-vs-prior build comparison below.
+              </p>
+            )}
+            <SessionPerformanceBlockView block={issue.evidence.sessionPerformance} />
+          </section>
+        )}
 
         {issue.evidence.assessment && (
           <section>

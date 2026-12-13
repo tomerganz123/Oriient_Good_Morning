@@ -11,3 +11,4 @@ export * from './summarize';
 export * from './snapshot';
 export * from './walkMetrics';
 export * from './blueDot';
+export * from './sessionPerformance';

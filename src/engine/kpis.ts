@@ -1,5 +1,10 @@
 import { detectBlueDotDeclines } from './blueDot';
-import { formatShortDate, sameWeekdayOneWeekEarlier } from './calendar';
+import {
+  formatIsoRange,
+  formatMonthDay,
+  formatShortDate,
+  sameWeekdayOneWeekEarlier,
+} from './calendar';
 import { comparePositioning, poolSessions, sameWeekdayBaseline } from './compare';
 import {
   detectReleaseReviews,
@@ -167,7 +172,7 @@ export function buildOpsKpis(
         storeId: s.storeId,
         storeName: s.storeName,
         customer: s.customer,
-        detail: `${formatRatePct(s.current)} → ${formatRatePct(s.baseline)} (${formatPpProse(s.deltaPp)})`,
+        detail: `${formatRatePct(s.baseline)} → ${formatRatePct(s.current)} (${formatPp(s.deltaPp)}) · ${formatMonthDay(s.baselineDate)} → ${formatMonthDay(s.currentDate)}`,
       })),
     },
   ];
@@ -272,15 +277,19 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
     }
   }
 
+  const watches = statuses.filter((s) => s.outcome === 'watch');
   const detailParts = [
-    clear.length ? `${clear.length} no material decline` : null,
+    clear.length
+      ? `${clear.length} ${clear.length === 1 ? 'no material decline' : 'no material decline'}`
+      : null,
+    watches.length ? `${watches.length} watch` : null,
     insufficient.length ? `${insufficient.length} insufficient evidence` : null,
   ].filter(Boolean);
 
   return [
     {
       id: 'rollout_regressions',
-      label: 'Platform rollouts meeting release review',
+      label: 'Rollouts needing review',
       value: `${reviewActions.length} of ${denom}`,
       target: 'Zero regressions',
       comparisonLabel: 'vs. previous app version',
@@ -412,14 +421,21 @@ export function buildHollisSdkControl(pack: FilteredPack): ControlComparison | n
   const or_ = rate(o.positioned, o.sessions);
   const sdkNew = [...new Set(neu.map((r) => r.sdk_version))].join('/');
   const sdkOld = [...new Set(old.map((r) => r.sdk_version))].join('/');
-  const hasKaasberg = pack.sessions.some((r) => r.customer === 'Kaasberg');
-  const sdkNote = hasKaasberg
+  // Only mention Kaasberg 5.2.0 once that build is observed in the filtered pack.
+  const kaasberg520Seen = pack.sessions.some(
+    (r) =>
+      r.customer === 'Kaasberg' &&
+      /go/i.test(r.app_name) &&
+      r.app_version === '5.2.0',
+  );
+  const sdkNote = kaasberg520Seen
     ? ` Hollis 24.48 and Kaasberg Go 5.2.0 share SDK 4.8.0; 24.46 used ${sdkOld}. This internal control weakens a universal SDK claim.`
     : ` Hollis 24.48 used SDK ${sdkNew}; 24.46 used ${sdkOld}.`;
+  const windowLabel = formatIsoRange(windowStart, windowEnd);
   return {
     id: 'hollis_android_2448_control',
     title: 'Hollis Shopper Android 24.48 control',
-    detail: `Across five live Hollis stores, ${formatRatePct(nr.rate)} (${n.positioned}/${n.sessions}) on 24.48 (SDK ${sdkNew}) vs ${formatRatePct(or_.rate)} (${o.positioned}/${o.sessions}) on 24.46 (SDK ${sdkOld}) during ${windowStart}–${windowEnd}.${sdkNote}`,
+    detail: `Across five live Hollis stores, ${formatRatePct(nr.rate)} (${n.positioned}/${n.sessions}) on 24.48 (SDK ${sdkNew}) vs ${formatRatePct(or_.rate)} (${o.positioned}/${o.sessions}) on 24.46 (SDK ${sdkOld}) during ${windowLabel}.${sdkNote}`,
     comparisonLabel: 'vs. previous app version (same dates)',
   };
 }

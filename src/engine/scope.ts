@@ -1,5 +1,10 @@
+import { formatIsoRange, formatMonthDay, formatShortDateRange } from './calendar';
 import type { FilteredPack, IssueRecord, RoleId, SummaryDraft } from './types';
 import { formatPp, formatPpProse, formatRatePct } from './rates';
+
+function finiteNumber(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
 
 export interface Identity {
   id: RoleId;
@@ -61,12 +66,12 @@ function hqStoreIssue(issue: IssueRecord): IssueRecord {
   );
   const positioned = issue.evidence.counts.positioned;
   const sessions = issue.evidence.counts.sessions;
-  const blueCur = issue.evidence.counts.blue_dot_current;
-  const blueBase = issue.evidence.counts.blue_dot_baseline;
-  const blueDpp = issue.evidence.counts.blue_dot_delta_pp;
+  const blueCur = finiteNumber(issue.evidence.counts.blue_dot_current);
+  const blueBase = finiteNumber(issue.evidence.counts.blue_dot_baseline);
+  const blueDpp = finiteNumber(issue.evidence.counts.blue_dot_delta_pp);
   const bluePlain =
-    typeof blueCur === 'number' && typeof blueBase === 'number' && typeof blueDpp === 'number'
-      ? `In a typical session, the blue dot was reliable for ${formatRatePct(blueCur)}, ${formatPpProse(blueDpp)} from ${formatRatePct(blueBase)} last Sunday.`
+    blueCur !== null && blueBase !== null && blueDpp !== null
+      ? `In a typical session, the blue dot was reliable for ${formatRatePct(blueCur)}, ${formatPpProse(blueDpp)} from ${formatRatePct(blueBase)} a week earlier.`
       : null;
   const storeName = issue.storeName ?? 'A store';
   const summary = `At ${storeName}, ${pos} of sessions found a reliable position on Sunday, down from ${prior} a week earlier. Confirm the layout and schedule a map check with Oriient.`;
@@ -126,43 +131,56 @@ function hqStoreIssue(issue: IssueRecord): IssueRecord {
 }
 
 function hqReleaseIssue(issue: IssueRecord): IssueRecord {
-  const cur =
-    typeof issue.evidence.counts.new_positioned === 'number' &&
-    typeof issue.evidence.counts.new_sessions === 'number' &&
-    issue.evidence.counts.new_sessions > 0
-      ? issue.evidence.counts.new_positioned / issue.evidence.counts.new_sessions
+  const newPos = finiteNumber(issue.evidence.counts.new_positioned);
+  const newSess = finiteNumber(issue.evidence.counts.new_sessions);
+  const oldPos = finiteNumber(issue.evidence.counts.old_positioned);
+  const oldSess = finiteNumber(issue.evidence.counts.old_sessions);
+  const cur = newPos !== null && newSess !== null && newSess > 0 ? newPos / newSess : null;
+  const base = oldPos !== null && oldSess !== null && oldSess > 0 ? oldPos / oldSess : null;
+  const newVer = String(issue.evidence.counts.new_version ?? 'latest update');
+  const priorVer = String(issue.evidence.counts.prior_version ?? 'the previous build');
+  const windowStart = String(issue.evidence.counts.window_start ?? '');
+  const windowEnd = String(issue.evidence.counts.window_end ?? windowStart);
+  const windowLabel =
+    windowStart && windowEnd
+      ? formatShortDateRange(windowStart, windowEnd)
+      : 'the observed build window';
+  const windowIso =
+    windowStart && windowEnd ? formatIsoRange(windowStart, windowEnd) : windowLabel;
+  const isWatch = issue.urgency === 'watch';
+  const sample =
+    newPos !== null && newSess !== null && oldPos !== null && oldSess !== null
+      ? `${newPos}/${newSess} vs ${oldPos}/${oldSess}`
       : null;
-  const base =
-    typeof issue.evidence.counts.old_positioned === 'number' &&
-    typeof issue.evidence.counts.old_sessions === 'number' &&
-    issue.evidence.counts.old_sessions > 0
-      ? issue.evidence.counts.old_positioned / issue.evidence.counts.old_sessions
-      : null;
-  const newVer = String(issue.evidence.counts.new_version ?? '5.2.0');
-  const priorVer = String(issue.evidence.counts.prior_version ?? '5.1.3');
-  const summary = `From Dec 2 to 6, ${formatRatePct(cur)} of ${issue.appName ?? 'Kaasberg Go'} ${issue.platform ?? 'Android'} sessions on version ${newVer} found a reliable position, compared with ${formatRatePct(base)} on ${priorVer}. Ask your mobile lead to review the update before expanding it.`;
+  const summary = isWatch
+    ? `On ${windowLabel}, ${formatRatePct(cur)} of ${issue.appName ?? 'Kaasberg Go'} ${issue.platform ?? 'Android'} sessions on version ${newVer} found a reliable position${sample ? ` (${sample})` : ''}, compared with ${formatRatePct(base)} on ${priorVer}. This is a preliminary watch while the sample builds — ask your mobile lead before treating it as a confirmed review.`
+    : `From ${windowLabel}, ${formatRatePct(cur)} of ${issue.appName ?? 'Kaasberg Go'} ${issue.platform ?? 'Android'} sessions on version ${newVer} found a reliable position, compared with ${formatRatePct(base)} on ${priorVer}. Ask your mobile lead to review the update before expanding it.`;
 
   return {
     ...issue,
-    headline: `${issue.appName ?? 'App'} ${issue.platform ?? ''} ${newVer} needs review`,
+    headline: `${issue.appName ?? 'App'} ${issue.platform ?? ''} ${newVer} needs ${isWatch ? 'watch' : 'review'}`,
     summary,
     evidence: {
       labels: [
         `Affected app: ${issue.appName ?? 'Shopper app'} on ${issue.platform ?? 'mobile'}, version ${newVer}`,
-        `${formatRatePct(cur)} on ${newVer} vs ${formatRatePct(base)} on ${priorVer} during Dec 2–6 (this build window, not all Android sessions on Sunday)`,
+        `${formatRatePct(cur)} on ${newVer} vs ${formatRatePct(base)} on ${priorVer} during ${windowIso}${sample ? ` (${sample})` : ''} — this build window, not all Android sessions on Sunday`,
         'Sunday shopper KPI across platforms is separate from this build comparison',
-        'Ask your mobile lead to review the update before expanding it',
+        isWatch
+          ? 'Preliminary watch: keep the sample size visible before expanding the update'
+          : 'Ask your mobile lead to review the update before expanding it',
       ],
       counts: {
-        new_positioned: issue.evidence.counts.new_positioned ?? null,
-        new_sessions: issue.evidence.counts.new_sessions ?? null,
-        old_positioned: issue.evidence.counts.old_positioned ?? null,
-        old_sessions: issue.evidence.counts.old_sessions ?? null,
-        gap_pp: issue.evidence.counts.gap_pp ?? null,
+        new_positioned: newPos,
+        new_sessions: newSess,
+        old_positioned: oldPos,
+        old_sessions: oldSess,
+        gap_pp: finiteNumber(issue.evidence.counts.gap_pp),
         app: issue.appName ?? null,
         platform: issue.platform ?? null,
         new_version: newVer,
         prior_version: priorVer,
+        window_start: windowStart || null,
+        window_end: windowEnd || null,
       },
       comparisonLabel: 'vs. previous app version',
       chart: issue.evidence.chart
@@ -171,9 +189,14 @@ function hqReleaseIssue(issue: IssueRecord): IssueRecord {
             points: issue.evidence.chart.points.filter((p) => !/≥100m|100m/i.test(p.label)),
           }
         : undefined,
-      uncertainty: ['Figures describe your chain only. Root cause is unconfirmed.'],
+      uncertainty: [
+        'Figures describe your chain only. Root cause is unconfirmed.',
+        isWatch ? 'A watch is preliminary until the sample meets review thresholds.' : '',
+      ].filter(Boolean),
       sources: [],
-      nextCheck: 'Ask your mobile lead to review the update before expanding it.',
+      nextCheck: isWatch
+        ? 'Ask your mobile lead to keep watching the update as more sessions arrive.'
+        : 'Ask your mobile lead to review the update before expanding it.',
       assessment: {
         interpretation: 'customer_app_impact',
         label: 'App service impact',
@@ -196,29 +219,85 @@ function hqReleaseIssue(issue: IssueRecord): IssueRecord {
 }
 
 function hqWatchIssue(issue: IssueRecord): IssueRecord {
-  const lowVolume = (issue.evidence.counts.sessions as number | null) != null &&
-    Number(issue.evidence.counts.sessions) < 100;
+  const sessions = finiteNumber(issue.evidence.counts.sessions);
+  const priorSessions = finiteNumber(issue.evidence.counts.prior_sessions);
+  const lowVolume = sessions !== null && sessions < 100;
+  const delta = finiteNumber(issue.evidence.counts.delta_pp);
+  const blueDpp = finiteNumber(issue.evidence.counts.blue_dot_delta_pp);
+  const blueCur = finiteNumber(issue.evidence.counts.blue_dot_current);
+  const blueBase = finiteNumber(issue.evidence.counts.blue_dot_baseline);
+  const positioned = finiteNumber(issue.evidence.counts.positioned);
+  const priorPos = finiteNumber(issue.evidence.counts.prior_positioned);
+  const currentDate = String(issue.evidence.counts.current_date ?? issue.firstSeen ?? '');
+  const baselineDate = String(
+    issue.evidence.counts.baseline_date ??
+      (currentDate ? currentDate : ''),
+  );
+  const posRate =
+    positioned !== null && sessions !== null && sessions > 0
+      ? positioned / sessions
+      : null;
+  const priorRate =
+    priorPos !== null && priorSessions !== null && priorSessions > 0
+      ? priorPos / priorSessions
+      : null;
+
+  const labels: string[] = [];
+  if (lowVolume) {
+    labels.push('Pilot location has too few sessions for a weekly store comparison');
+  } else {
+    if (posRate !== null && priorRate !== null) {
+      labels.push(
+        `Sessions that found a position ${formatRatePct(priorRate)} → ${formatRatePct(posRate)} (${formatPp(delta)}${baselineDate && currentDate ? `; ${formatMonthDay(baselineDate)} → ${formatMonthDay(currentDate)}` : ''})`,
+      );
+    }
+    if (blueCur !== null && blueBase !== null) {
+      labels.push(
+        `Session time with a reliable blue dot (median) ${formatRatePct(blueBase)} → ${formatRatePct(blueCur)} (${formatPp(blueDpp)}${baselineDate && currentDate ? `; ${formatMonthDay(baselineDate)} → ${formatMonthDay(currentDate)}` : ''})`,
+      );
+    }
+    if (sessions !== null && priorSessions !== null) {
+      labels.push(`Store sessions ${priorSessions} → ${sessions}`);
+    }
+    if (!labels.length) {
+      labels.push(
+        delta !== null
+          ? `${issue.storeName ?? 'Store'} declined versus the same weekday last week (${formatPp(delta)}).`
+          : 'Insufficient data for a weekly store comparison.',
+      );
+    }
+  }
+
+  const summary = lowVolume
+    ? 'This location is a low-volume pilot. Treat the weekly store comparison as insufficient evidence.'
+    : labels.slice(0, 2).join(' ');
+
   return {
     ...issue,
     headline: lowVolume
       ? `${issue.storeName ?? 'A store'} has too few sessions for a firm weekly comparison`
-      : `${issue.storeName ?? 'A store'} showed a weekly positioning decline`,
-    summary: lowVolume
-      ? 'This location is a low-volume pilot. Treat the weekly store comparison as insufficient evidence.'
-      : `Positioning was lower than the same weekday last week (${formatPp(issue.evidence.counts.delta_pp as number | null)}).`,
+      : `${issue.storeName ?? 'A store'} weekly store review`,
+    summary,
     evidence: {
-      labels: [
-        lowVolume
-          ? 'Pilot location has too few sessions for a weekly store comparison'
-          : `${issue.storeName ?? 'Store'} declined versus the same weekday last week`,
-      ],
+      labels,
       counts: {
         store: issue.storeName ?? null,
-        sessions: issue.evidence.counts.sessions ?? null,
-        delta_pp: issue.evidence.counts.delta_pp ?? null,
+        sessions,
+        prior_sessions: priorSessions,
+        positioned,
+        prior_positioned: priorPos,
+        delta_pp: delta,
+        blue_dot_current: blueCur,
+        blue_dot_baseline: blueBase,
+        blue_dot_delta_pp: blueDpp,
+        current_date: currentDate || null,
+        baseline_date: baselineDate || null,
       },
       comparisonLabel: issue.evidence.comparisonLabel,
-      uncertainty: ['Watch items are not confirmed incidents.'],
+      uncertainty: [
+        'Watch items are not confirmed incidents.',
+        'Positioning rate and blue-dot availability are separate measures.',
+      ],
       sources: [],
       nextCheck: 'Review with your Oriient contact if the decline continues.',
       walkMetrics: [],
@@ -227,9 +306,21 @@ function hqWatchIssue(issue: IssueRecord): IssueRecord {
 }
 
 export function sanitizeIssueForHq(issue: IssueRecord): IssueRecord {
-  if (issue.kind === 'store_health') return hqStoreIssue(issue);
-  if (issue.kind === 'release_review') return hqReleaseIssue(issue);
-  return hqWatchIssue(issue);
+  const sessionPerformance = issue.evidence.sessionPerformance;
+  const cleaned =
+    issue.kind === 'store_health'
+      ? hqStoreIssue(issue)
+      : issue.kind === 'release_review'
+        ? hqReleaseIssue(issue)
+        : hqWatchIssue(issue);
+  if (!sessionPerformance) return cleaned;
+  return {
+    ...cleaned,
+    evidence: {
+      ...cleaned.evidence,
+      sessionPerformance,
+    },
+  };
 }
 
 export function sanitizeDraftForHq(_draft: SummaryDraft, issue: IssueRecord): SummaryDraft {
@@ -245,14 +336,19 @@ export function sanitizeDraftForHq(_draft: SummaryDraft, issue: IssueRecord): Su
   };
 }
 
+export function filterIssuesByCustomer(
+  issues: IssueRecord[],
+  customerScope: string | null,
+): IssueRecord[] {
+  return customerScope ? issues.filter((i) => i.customer === customerScope) : issues;
+}
+
 export function scopeIssues(
   issues: IssueRecord[],
   role: RoleId,
   customerScope: string | null,
 ): IssueRecord[] {
-  let list = customerScope
-    ? issues.filter((i) => i.customer === customerScope)
-    : issues;
+  let list = filterIssuesByCustomer(issues, customerScope);
 
   if (role === 'hollis_hq' || role === 'kaasberg_hq') {
     list = list.map(sanitizeIssueForHq);

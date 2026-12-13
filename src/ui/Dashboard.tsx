@@ -4,6 +4,7 @@ import { KpiRow } from './KpiRow';
 import { IssueCard } from './IssueCard';
 import { EvidencePanel } from './EvidencePanel';
 import { HandoffModal } from './HandoffModal';
+import { SessionPerformanceDisclosure } from './SessionPerformance';
 
 export function Dashboard({
   snapshot,
@@ -83,6 +84,9 @@ export function Dashboard({
         )}
         <h1 className="brand brand-compact">Good Morning</h1>
         <p className="briefing decision">{snapshot.decisionLine}</p>
+        {snapshot.leadImpactSentence && (
+          <p className="briefing sp-impact">{snapshot.leadImpactSentence}</p>
+        )}
         {primary && (
           <div className="issue-actions decision-actions">
             <button
@@ -109,6 +113,15 @@ export function Dashboard({
       </header>
 
       <KpiRow kpis={snapshot.kpis} />
+
+      {snapshot.sessionPerformance && snapshot.sessionPerformance.items.length > 0 && (
+        <SessionPerformanceDisclosure
+          key={`${snapshot.role}-${snapshot.morning}-${snapshot.customerScope ?? 'all'}`}
+          items={snapshot.sessionPerformance.items}
+          methodology={snapshot.sessionPerformance.methodology}
+          defaultScopeId={snapshot.sessionPerformance.defaultScopeId}
+        />
+      )}
 
       {snapshot.weekendOneLiner && (
         <details
@@ -220,7 +233,13 @@ export function Dashboard({
                 <strong>
                   {s.appName} {s.platform}
                 </strong>{' '}
-                — {s.outcome.replace(/_/g, ' ')}. {s.reason}
+                —{' '}
+                {s.outcome === 'no_material_decline'
+                  ? 'no material decline'
+                  : s.outcome === 'insufficient_evidence'
+                    ? 'insufficient evidence'
+                    : s.outcome}
+                . {s.reason}
               </li>
             ))}
           </ul>

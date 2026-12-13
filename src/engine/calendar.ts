@@ -97,6 +97,26 @@ export function formatShortDate(iso: string): string {
   return `${wd}, ${mon} ${d.getDate()}`;
 }
 
+/** Compact month-day label, e.g. 2026-11-29 → "Nov 29". */
+export function formatMonthDay(iso: string): string {
+  const d = parseLocalDate(iso);
+  const mon = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][
+    d.getMonth()
+  ];
+  return `${mon} ${d.getDate()}`;
+}
+
+/** One date when start===end; otherwise an inclusive range. */
+export function formatIsoRange(start: string, end: string): string {
+  if (start === end) return start;
+  return `${start}–${end}`;
+}
+
+export function formatShortDateRange(start: string, end: string): string {
+  if (start === end) return formatShortDate(start);
+  return `${formatShortDate(start)} – ${formatShortDate(end)}`;
+}
+
 /** Parse planned calendar dates from event text like "Map recheck due Dec 4." */
 export function parsePlannedDateFromText(text: string, referenceYear: number): string | null {
   const iso = text.match(/(\d{4}-\d{2}-\d{2})/);

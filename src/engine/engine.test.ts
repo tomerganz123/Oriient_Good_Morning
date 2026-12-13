@@ -126,11 +126,15 @@ describe('detectors Dec 7', () => {
     expect(ka).toBeTruthy();
   });
 
-  it('Ops snapshot ranks Houston primary then Mobile release', () => {
+  it('Ops snapshot ranks Houston primary; Mobile release stays visible', () => {
     const snap = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'ops');
     expect(snap.issues[0]?.storeId).toBe('HM-104');
-    expect(snap.issues[1]?.kind).toBe('release_review');
-    expect(snap.issues[1]?.customer).toBe('Kaasberg');
+    expect(snap.issues[0]?.kind).toBe('store_health');
+    // Owned watches rank ahead of other-team actions; Mobile still appears in the list/Also.
+    expect(snap.allIssues.some((i) => i.kind === 'release_review' && i.customer === 'Kaasberg')).toBe(
+      true,
+    );
+    expect(snap.secondaryTeamLine).toMatch(/Mobile owns/i);
     expect(snap.weekendSummary).not.toBeNull();
     const { saturday, sunday } = weekendBeforeMonday(DEFAULT_MORNING);
     expect(snap.weekendSummary?.saturday).toBe(saturday);

@@ -157,6 +157,8 @@ export interface IssueEvidence {
     residualPp: number | null;
   };
   walkMetrics?: WalkMetricRow[];
+  /** Weekly session volume / success block for evidence and disclosures. */
+  sessionPerformance?: import('./sessionPerformance').SessionPerformanceBlock;
 }
 
 export interface IssueRecord {
@@ -284,6 +286,10 @@ export interface MorningSnapshot {
   controls: ControlComparison[];
   secondaryTeamLine: string | null;
   rolloutStatuses: RolloutStatus[];
+  /** Collapsed Session performance disclosure under headline KPIs. */
+  sessionPerformance: import('./sessionPerformance').SessionPerformancePanel | null;
+  /** At most one material impact sentence for the lead issue. */
+  leadImpactSentence: string | null;
 }
 
 /** Optional V2 context — V1 returns empty. */

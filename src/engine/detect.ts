@@ -1,5 +1,10 @@
 import { blueDotPlainLanguage, detectBlueDotDeclines } from './blueDot';
-import { parsePlannedDateFromText, sameWeekdayOneWeekEarlier } from './calendar';
+import {
+  formatIsoRange,
+  formatMonthDay,
+  parsePlannedDateFromText,
+  sameWeekdayOneWeekEarlier,
+} from './calendar';
 import {
   comparePositioning,
   compareWalkPositioning,
@@ -257,7 +262,7 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
       : recheck.dueToday
         ? `The ${recheck.dueDate} map check is due today`
         : recheck.planned
-          ? `Map recheck planned for ${recheck.dueDate}`
+          ? `Map recheck scheduled for ${recheck.dueDate}`
           : '';
 
     const headline = recheck.overdue
@@ -268,11 +273,11 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
     const blue = blueDots.find((b) => b.storeId === store.store_id);
     const blueLine =
       blue && blue.current !== null && blue.baseline !== null
-        ? `Session time with a reliable blue dot (median) ${formatRatePct(blue.current)} vs ${formatRatePct(blue.baseline)} (${formatPpProse(blue.deltaPp)}; ${blue.currentSessions} vs ${blue.baselineSessions} sessions)`
+        ? `Session time with a reliable blue dot (median) ${formatRatePct(blue.baseline)} → ${formatRatePct(blue.current)} (${formatPp(blue.deltaPp)}; ${formatMonthDay(blue.baselineDate)} → ${formatMonthDay(blue.currentDate)}; ${blue.baselineSessions} → ${blue.currentSessions} sessions)`
         : null;
 
     const summary = [
-      `Positioning ${formatRatePct(posCmp.current.rate)} vs ${formatRatePct(posCmp.baseline.rate)} ${pos.label} (${formatPpProse(posCmp.deltaPp)}).`,
+      `Positioning ${formatRatePct(posCmp.baseline.rate)} → ${formatRatePct(posCmp.current.rate)} ${pos.label} (${formatPp(posCmp.deltaPp)}).`,
       recheckPhrase
         ? `${recheckPhrase}${modeOffDuringReno ? ' and renovation mode is off' : ''}.`
         : modeOffDuringReno
@@ -323,10 +328,10 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
           `Map health ${formatMapScore(breach.latestScore)} vs threshold ${MAP_THRESHOLD}; first below on ${breach.firstBelow}`,
           `Status ${biLatest.store_status}, renovation mode ${biLatest.renovation_mode}${modeOffFirst ? ` (first off ${modeOffFirst})` : ''}`,
           recheck.dueDate
-            ? `Map recheck due ${recheck.dueDate} (${recheck.status.replace('_', ' ')})`
+            ? `Map recheck ${recheck.status === 'planned' ? 'scheduled' : recheck.status === 'due_today' ? 'due today' : recheck.status === 'overdue' ? 'overdue' : recheck.status.replace('_', ' ')} for ${recheck.dueDate}`
             : 'No map recheck scheduled',
           posCmp.deltaPp !== null
-            ? `Sessions that found a position ${formatRatePct(posCmp.current.rate)} (${posCmp.current.numerator}/${posCmp.current.denominator}) vs ${formatRatePct(posCmp.baseline.rate)} (${posCmp.baseline.numerator}/${posCmp.baseline.denominator}) ${pos.label}`
+            ? `Sessions that found a position ${formatRatePct(posCmp.baseline.rate)} → ${formatRatePct(posCmp.current.rate)} (${formatPp(posCmp.deltaPp)}; ${posCmp.baseline.numerator}/${posCmp.baseline.denominator} → ${posCmp.current.numerator}/${posCmp.current.denominator}) ${pos.label}`
             : 'Positioning comparison unavailable',
           blueLine ?? 'Blue-dot availability comparison unavailable',
           `≥100 m positioning ${formatRatePct(walkKpiCmp.current.walk100Positioning)} (${formatPpProse(walkKpiCmp.walk100DeltaPp)})`,
@@ -414,15 +419,15 @@ export function detectBlueDotWatches(pack: FilteredPack): IssueRecord[] {
       headline: `${b.storeName} blue-dot availability watch`,
       summary:
         plain ??
-        `Blue-dot availability ${formatPpProse(b.deltaPp)} vs the same weekday last week.`,
+        `Blue-dot availability ${formatRatePct(b.baseline)} → ${formatRatePct(b.current)} (${formatPp(b.deltaPp)}).`,
       firstSeen: b.currentDate,
       alertKinds: ['positioning_degradation'],
       linkedIssueIds: [],
       evidence: {
         labels: [
-          `Session time with a reliable blue dot (median) ${formatRatePct(b.current)} on ${b.currentDate} vs ${formatRatePct(b.baseline)} on ${b.baselineDate}`,
+          `Session time with a reliable blue dot (median) ${formatRatePct(b.baseline)} → ${formatRatePct(b.current)} (${formatPp(b.deltaPp)}; ${formatMonthDay(b.baselineDate)} → ${formatMonthDay(b.currentDate)})`,
           `Sessions that found a position are tracked separately from blue-dot availability`,
-          `Store sessions ${b.currentSessions} vs ${b.baselineSessions}`,
+          `Store sessions ${b.baselineSessions} → ${b.currentSessions}`,
           plain ?? '',
         ].filter(Boolean),
         counts: {
@@ -431,6 +436,8 @@ export function detectBlueDotWatches(pack: FilteredPack): IssueRecord[] {
           blue_dot_delta_pp: b.deltaPp,
           sessions: b.currentSessions,
           prior_sessions: b.baselineSessions,
+          current_date: b.currentDate,
+          baseline_date: b.baselineDate,
         },
         comparisonLabel: `vs. same weekday (${b.baselineDate})`,
         uncertainty: [
@@ -671,11 +678,17 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
     const urgency = meetsReview ? 'action' : 'watch';
     const newTimeout = endReasonRate(newGroups, 'NO_POSITION_TIMEOUT');
     const oldTimeout = endReasonRate(oldGroups, 'NO_POSITION_TIMEOUT');
+    const windowLabel = formatIsoRange(windowStart, end);
 
     const mixLabel =
       assessment.mix.mixExplainedPp !== null && assessment.mix.residualPp !== null
         ? `Mix-adjusted expectation ${formatRatePct(assessment.mix.expectedOverall)} (mix explains ${formatPp(assessment.mix.mixExplainedPp)}; residual ${formatPp(assessment.mix.residualPp)})`
         : 'Mix adjustment unavailable';
+
+    const sampleNote = `${newPool.positioned}/${newPool.sessions} vs ${oldPool.positioned}/${oldPool.sessions}`;
+    const summary = meetsReview
+      ? `Positioning ${formatRatePct(newRate.rate)} vs ${formatRatePct(oldRate.rate)} on prior ${prior.app_version} (${formatPp(gap)}) over ${windowLabel}. ≥100 m ${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)}. ${assessment.label}.`
+      : `Preliminary watch: ${neu.app_version} positioned ${sampleNote} (${formatRatePct(newRate.rate)} vs ${formatRatePct(oldRate.rate)}; ${formatPp(gap)}) on ${windowLabel}. Sample is still building — not a confirmed release review.`;
 
     issues.push({
       id: `release:${neu.customer}|${neu.bundle_id}|${neu.platform}|${neu.app_version}`,
@@ -689,7 +702,7 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
       headline: `${neu.app_name} ${neu.platform} ${neu.app_version} needs ${
         meetsReview ? 'review' : 'watch'
       }`,
-      summary: `Positioning ${formatRatePct(newRate.rate)} vs ${formatRatePct(oldRate.rate)} on prior ${prior.app_version} (${formatPp(gap)}) over ${windowStart}–${end}. ≥100 m ${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)}. ${assessment.label}.`,
+      summary,
       firstSeen: neu.firstSeen,
       alertKinds: meetsReview
         ? ['release_regression', 'positioning_degradation']
@@ -697,7 +710,7 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
       linkedIssueIds: [],
       evidence: {
         labels: [
-          `Window ${windowStart} → ${end}`,
+          `Window ${windowLabel}`,
           `New ${neu.app_version}/${neu.sdk_version}: ${newPool.positioned}/${newPool.sessions} (${formatRatePct(newRate.rate)})`,
           `Prior ${prior.app_version}/${prior.sdk_version}: ${oldPool.positioned}/${oldPool.sessions} (${formatRatePct(oldRate.rate)})`,
           `≥100 m positioning ${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)} (${formatPp(walkKpiCmp.walk100DeltaPp)})`,
@@ -717,6 +730,8 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
           prior_version: prior.app_version,
           new_sdk: neu.sdk_version,
           prior_sdk: prior.sdk_version,
+          window_start: windowStart,
+          window_end: end,
           gap_pp: gap,
           walk_new: walkCmp.current.numerator,
           walk_new_den: walkCmp.current.denominator,
@@ -855,6 +870,7 @@ export function detectWeeklyWatches(pack: FilteredPack): {
 
     if (!meets) continue;
 
+    const priorDay = sameWeekdayOneWeekEarlier(lastDay);
     watches.push({
       id: `weekly_watch:${store.store_id}`,
       kind: 'weekly_watch',
@@ -864,15 +880,14 @@ export function detectWeeklyWatches(pack: FilteredPack): {
       storeId: store.store_id,
       storeName: store.store_name,
       headline: `${store.store_name} weekly positioning watch`,
-      summary: `Positioning down ${formatPp(cmp.deltaPp)} ${label} (${formatRatePct(cmp.current.rate)} vs ${formatRatePct(cmp.baseline.rate)}).`,
+      summary: `Positioning ${formatRatePct(cmp.baseline.rate)} → ${formatRatePct(cmp.current.rate)} (${formatPp(cmp.deltaPp)}) ${label}.`,
       firstSeen: lastDay,
       alertKinds: ['positioning_degradation'],
       linkedIssueIds: [],
       evidence: {
         labels: [
-          `${formatRatePct(cmp.current.rate)} on ${lastDay}`,
-          `${formatRatePct(cmp.baseline.rate)} on ${sameWeekdayOneWeekEarlier(lastDay)}`,
-          `Sessions ${cmp.current.denominator} vs ${cmp.baseline.denominator}`,
+          `Sessions that found a position ${formatRatePct(cmp.baseline.rate)} → ${formatRatePct(cmp.current.rate)} (${formatPp(cmp.deltaPp)}; ${formatMonthDay(priorDay)} → ${formatMonthDay(lastDay)})`,
+          `Sessions ${cmp.baseline.denominator} → ${cmp.current.denominator}`,
         ],
         counts: {
           positioned: cmp.current.numerator,
@@ -880,6 +895,8 @@ export function detectWeeklyWatches(pack: FilteredPack): {
           prior_positioned: cmp.baseline.numerator,
           prior_sessions: cmp.baseline.denominator,
           delta_pp: cmp.deltaPp,
+          current_date: lastDay,
+          baseline_date: priorDay,
         },
         comparisonLabel: label,
         uncertainty: [
@@ -895,6 +912,110 @@ export function detectWeeklyWatches(pack: FilteredPack): {
   return { watches, storeResults };
 }
 
+/** Merge same-store positioning and blue-dot watches into one store review. */
+export function mergeStoreSignalWatches(watches: IssueRecord[]): IssueRecord[] {
+  const byStore = new Map<string, IssueRecord[]>();
+  const passthrough: IssueRecord[] = [];
+  for (const w of watches) {
+    if (!w.storeId) {
+      passthrough.push(w);
+      continue;
+    }
+    const list = byStore.get(w.storeId) ?? [];
+    list.push(w);
+    byStore.set(w.storeId, list);
+  }
+
+  const merged: IssueRecord[] = [];
+  for (const [storeId, list] of byStore) {
+    if (list.length === 1) {
+      merged.push(list[0]);
+      continue;
+    }
+    const pos = list.find((i) => i.id.startsWith('weekly_watch:'));
+    const blue = list.find((i) => i.id.startsWith('blue_dot_watch:'));
+    const base = pos ?? blue ?? list[0];
+    const c: Record<string, string | number | null> = { ...base.evidence.counts };
+    for (const other of list) {
+      if (other === base) continue;
+      for (const [k, v] of Object.entries(other.evidence.counts)) {
+        if (v !== null && v !== undefined) c[k] = v;
+        else if (!(k in c)) c[k] = v;
+      }
+    }
+    const posRate =
+      typeof c.positioned === 'number' &&
+      typeof c.sessions === 'number' &&
+      c.sessions > 0
+        ? c.positioned / c.sessions
+        : null;
+    const priorRate =
+      typeof c.prior_positioned === 'number' &&
+      typeof c.prior_sessions === 'number' &&
+      c.prior_sessions > 0
+        ? c.prior_positioned / c.prior_sessions
+        : null;
+    const blueCur = typeof c.blue_dot_current === 'number' ? c.blue_dot_current : null;
+    const blueBase =
+      typeof c.blue_dot_baseline === 'number' ? c.blue_dot_baseline : null;
+    const currentDate = String(c.current_date ?? blue?.firstSeen ?? '');
+    const baselineDate = String(
+      c.baseline_date ??
+        (currentDate ? sameWeekdayOneWeekEarlier(currentDate) : ''),
+    );
+    const labels = [
+      posRate !== null && priorRate !== null
+        ? `Sessions that found a position ${formatRatePct(priorRate)} → ${formatRatePct(posRate)} (${formatPp(c.delta_pp as number | null)}${baselineDate && currentDate ? `; ${formatMonthDay(baselineDate)} → ${formatMonthDay(currentDate)}` : ''})`
+        : null,
+      blueCur !== null && blueBase !== null
+        ? `Session time with a reliable blue dot (median) ${formatRatePct(blueBase)} → ${formatRatePct(blueCur)} (${formatPp(c.blue_dot_delta_pp as number | null)}${baselineDate && currentDate ? `; ${formatMonthDay(baselineDate)} → ${formatMonthDay(currentDate)}` : ''})`
+        : null,
+      typeof c.sessions === 'number' && typeof c.prior_sessions === 'number'
+        ? `Store sessions ${c.prior_sessions} → ${c.sessions}`
+        : null,
+    ].filter(Boolean) as string[];
+
+    merged.push({
+      ...base,
+      id: `store_watch:${storeId}`,
+      headline: `${base.storeName ?? 'Store'} weekly store review`,
+      summary: labels.slice(0, 2).join(' '),
+      alertKinds: [...new Set(list.flatMap((i) => i.alertKinds))],
+      linkedIssueIds: [...new Set(list.flatMap((i) => i.linkedIssueIds))],
+      evidence: {
+        ...base.evidence,
+        labels,
+        counts: c,
+        uncertainty: [
+          ...(base.evidence.uncertainty ?? []),
+          'Positioning rate and blue-dot availability are separate measures with their own baselines.',
+          'Do not attribute store-day blue-dot medians to an app build.',
+        ],
+        sources: [...new Set([...(base.evidence.sources ?? []), ...(blue?.evidence.sources ?? [])])],
+        nextCheck:
+          base.evidence.nextCheck ??
+          'Review both measures before treating this as a confirmed map or release issue.',
+      },
+    });
+  }
+
+  return [...merged, ...passthrough];
+}
+
+export function issueRankBucket(
+  i: IssueRecord,
+  roleOwner: 'ops' | 'mobile' | 'hq',
+): number {
+  const isWatch = i.urgency === 'watch' || i.kind === 'weekly_watch';
+  if (roleOwner === 'hq') return isWatch ? 1 : 0;
+  const owned = roleOwner === 'ops' ? i.owner === 'ops' : i.owner === 'mobile';
+  // Owned actions → owned watches → other-team actions → other watches.
+  if (owned && !isWatch) return 0;
+  if (owned && isWatch) return 1;
+  if (!owned && !isWatch) return 2;
+  return 3;
+}
+
 export function linkAndRankIssues(
   storeIssues: IssueRecord[],
   releaseIssues: IssueRecord[],
@@ -903,7 +1024,9 @@ export function linkAndRankIssues(
 ): { ranked: IssueRecord[]; overflowCount: number } {
   // Dedupe weekly watches under store health for same store
   const storeHealthIds = new Set(storeIssues.map((i) => i.storeId));
-  const filteredWatches = watches.filter((w) => !storeHealthIds.has(w.storeId));
+  const filteredWatches = mergeStoreSignalWatches(
+    watches.filter((w) => !storeHealthIds.has(w.storeId)),
+  );
 
   // Link release issues that touch same customer as store issues
   for (const s of storeIssues) {
@@ -917,18 +1040,8 @@ export function linkAndRankIssues(
 
   const all = [...storeIssues, ...releaseIssues, ...filteredWatches];
 
-  // Owned actions → other-team actions → watch items; ties by id.
-  const rankBucket = (i: IssueRecord) => {
-    const isWatch = i.urgency === 'watch' || i.kind === 'weekly_watch';
-    if (isWatch) return 2;
-    if (roleOwner === 'hq') return 0;
-    const owned =
-      roleOwner === 'ops' ? i.owner === 'ops' : i.owner === 'mobile';
-    return owned ? 0 : 1;
-  };
-
   all.sort((a, b) => {
-    const bucket = rankBucket(a) - rankBucket(b);
+    const bucket = issueRankBucket(a, roleOwner) - issueRankBucket(b, roleOwner);
     if (bucket !== 0) return bucket;
     return a.id.localeCompare(b.id);
   });

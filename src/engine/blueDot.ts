@@ -1,4 +1,4 @@
-import { sameWeekdayOneWeekEarlier } from './calendar';
+import { dayName, sameWeekdayOneWeekEarlier } from './calendar';
 import { deltaPp, formatPpProse, formatRatePct } from './rates';
 import type { FilteredPack } from './types';
 import { WEEKLY_WATCH_MIN_SESSIONS, WEEKLY_WATCH_PP } from './types';
@@ -78,5 +78,6 @@ export function detectBlueDotDeclines(pack: FilteredPack): {
 
 export function blueDotPlainLanguage(r: BlueDotStoreResult): string | null {
   if (r.current === null || r.baseline === null || r.deltaPp === null) return null;
-  return `In a typical session, the blue dot was reliable for ${formatRatePct(r.current)}, ${formatPpProse(r.deltaPp)} from ${formatRatePct(r.baseline)} last Sunday.`;
+  const weekday = dayName(r.baselineDate);
+  return `In a typical session, the blue dot was reliable for ${formatRatePct(r.current)}, ${formatPpProse(r.deltaPp)} from ${formatRatePct(r.baseline)} last ${weekday}.`;
 }

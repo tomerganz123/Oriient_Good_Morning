@@ -122,16 +122,29 @@ function storeNarrative(issue: IssueRecord): string {
       ? issue.evidence.counts.prior_positioned / issue.evidence.counts.prior_sessions
       : null,
   )}`;
+  const blueCur = issue.evidence.counts.blue_dot_current;
+  const blueBase = issue.evidence.counts.blue_dot_baseline;
   const blue =
-    typeof issue.evidence.counts.blue_dot_current === 'number' &&
-    typeof issue.evidence.counts.blue_dot_baseline === 'number'
-      ? `In a typical session, the blue dot was reliable for ${formatRatePct(issue.evidence.counts.blue_dot_current as number)}, compared with ${formatRatePct(issue.evidence.counts.blue_dot_baseline as number)} last Sunday.`
+    typeof blueCur === 'number' &&
+    Number.isFinite(blueCur) &&
+    typeof blueBase === 'number' &&
+    Number.isFinite(blueBase)
+      ? `In a typical session, the blue dot was reliable for ${formatRatePct(blueCur)}, compared with ${formatRatePct(blueBase)} a week earlier.`
       : null;
+  const recheckStatus = String(issue.evidence.counts.recheck_status ?? '');
+  const recheckWords =
+    recheckStatus === 'planned'
+      ? 'scheduled'
+      : recheckStatus === 'due_today'
+        ? 'due today'
+        : recheckStatus === 'overdue'
+          ? 'overdue'
+          : recheckStatus.replace(/_/g, ' ');
   // Single opening — do not repeat the headline.
   return [
     `Positioning moved from ${prior} to ${pos} ${issue.evidence.comparisonLabel ?? ''}.`.trim(),
     issue.evidence.counts.recheck_due
-      ? `The ${issue.evidence.counts.recheck_due} map check is ${String(issue.evidence.counts.recheck_status).replace('_', ' ')}.`
+      ? `The ${issue.evidence.counts.recheck_due} map check is ${recheckWords}.`
       : '',
     blue,
     a?.summary ?? '',
@@ -163,6 +176,26 @@ function releaseNarrative(issue: IssueRecord, role: RoleId): string {
   }
 
   const walkRow = issue.evidence.walkMetrics?.find((w) => w.id === 'walk100');
+  if (issue.urgency === 'watch') {
+    const ns = issue.evidence.counts.new_sessions;
+    const np = issue.evidence.counts.new_positioned;
+    const os = issue.evidence.counts.old_sessions;
+    const op = issue.evidence.counts.old_positioned;
+    const sample =
+      typeof np === 'number' &&
+      typeof ns === 'number' &&
+      typeof op === 'number' &&
+      typeof os === 'number'
+        ? `${np}/${ns} vs ${op}/${os}`
+        : null;
+    return [
+      `Preliminary watch: positioning moved from ${formatRatePct(base)} to ${formatRatePct(cur)}${sample ? ` (${sample})` : ''}.`,
+      'The sample is still building — this is not a confirmed release review.',
+      `Next: ${issue.evidence.nextCheck}`,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
   const parts = [
     `Positioning success declined from ${formatRatePct(base)} to ${formatRatePct(cur)}.`,
     walkRow
