@@ -1,4 +1,4 @@
-import { dayName } from './calendar';
+import { formatComparedDays, sameWeekdayOneWeekEarlier } from './calendar';
 import {
   detectBlueDotWatches,
   detectReleaseReviews,
@@ -187,10 +187,20 @@ function decisionLineFor(
           lead.evidence.counts.prior_sessions
         : null,
     );
-    const weekday =
-      opts.lastCompleteDay != null
-        ? dayName(opts.lastCompleteDay)
-        : 'the same weekday';
+    const currentDay =
+      typeof lead.evidence.counts.current_date === 'string'
+        ? lead.evidence.counts.current_date
+        : opts.lastCompleteDay;
+    const baselineDay =
+      typeof lead.evidence.counts.baseline_date === 'string'
+        ? lead.evidence.counts.baseline_date
+        : currentDay
+          ? sameWeekdayOneWeekEarlier(currentDay)
+          : null;
+    const when =
+      currentDay && baselineDay
+        ? formatComparedDays(currentDay, baselineDay)
+        : 'versus the same weekday a week earlier';
     const recheck = recheckStatusPhrase(
       lead.evidence.counts.recheck_status,
       lead.evidence.counts.recheck_due,
@@ -199,7 +209,7 @@ function decisionLineFor(
     const modeBit =
       mode === 'on' || mode === 'off' ? ` and renovation mode is ${mode}` : '';
     const dueBit = recheck ? `${recheck}${modeBit}.` : modeBit ? `Renovation mode is ${mode}.` : '';
-    return `Recheck ${lead.storeName} today. Positioning moved from ${prior} to ${pos} since last ${weekday}. ${dueBit}`.trim();
+    return `Recheck ${lead.storeName} today. Positioning moved from ${prior} to ${pos} ${when}. ${dueBit}`.trim();
   }
 
   if (role === 'ops' && lead.kind === 'weekly_watch') {
@@ -232,7 +242,7 @@ function decisionLineFor(
     if (lead.urgency === 'watch') {
       return `Watch ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel}. Positioning ${typeof gap === 'number' && Number.isFinite(gap) ? formatPp(gap) : 'Insufficient data'} versus ${versus} with a still-building sample. Keep the counts visible before treating this as a confirmed review.`;
     }
-    return `Review ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel} before the next rollout step. Positioning fell ${typeof gap === 'number' && Number.isFinite(gap) ? Math.abs(gap).toFixed(1) : 'n/a'} percentage points versus ${versus}${sensorRise !== null && Number.isFinite(sensorRise) ? `, and sensor restart errors rose ${sensorRise.toFixed(1)} points` : ''}. Test pause and resume on both builds.`;
+    return `Review ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel} before the next rollout step. Positioning fell ${typeof gap === 'number' && Number.isFinite(gap) ? Math.abs(gap).toFixed(1) : 'n/a'}% versus ${versus}${sensorRise !== null && Number.isFinite(sensorRise) ? `, and sensor restart errors rose ${sensorRise.toFixed(1)}%` : ''}. Test pause and resume on both builds.`;
   }
   if (role === 'kaasberg_hq' || role === 'hollis_hq') {
     return lead.summary;
@@ -271,7 +281,7 @@ function weekendOneLiner(
   if (!weekend) return null;
   const pp = weekend.weekendVsPrev?.deltaPp;
   const change =
-    pp === null || pp === undefined ? 'n/a' : `${pp > 0 ? '+' : ''}${pp.toFixed(1)} pp`;
+    pp === null || pp === undefined ? 'n/a' : `${pp > 0 ? '+' : ''}${pp.toFixed(1)}%`;
   if (role === 'hollis_hq' || role === 'kaasberg_hq') {
     return `Weekend positioning ${change} vs previous weekend.`;
   }

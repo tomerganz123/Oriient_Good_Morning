@@ -79,6 +79,9 @@ export interface ContextEvent {
   type: string;
   title: string;
   details: string;
+  /** Parsed from title/details at ingestion. Null = general customer/store context. */
+  app_name?: string | null;
+  platform?: 'Android' | 'iOS' | 'both' | null;
 }
 
 export interface RateResult {

@@ -54,7 +54,13 @@ export function EvidencePanel({
                 new-vs-prior build comparison below.
               </p>
             )}
-            <SessionPerformanceBlockView block={issue.evidence.sessionPerformance} />
+            {issue.evidence.sessionPerformance.impactSentence && (
+              <p>{issue.evidence.sessionPerformance.impactSentence}</p>
+            )}
+            <SessionPerformanceBlockView
+              block={issue.evidence.sessionPerformance}
+              metricsOnly
+            />
           </section>
         )}
 
@@ -84,6 +90,21 @@ export function EvidencePanel({
             <p className="freshness">Comparison: {issue.evidence.comparisonLabel}</p>
           )}
         </section>
+
+        <section>
+          <h3>Proposed next check</h3>
+          <p>{issue.evidence.nextCheck}</p>
+        </section>
+
+        {issue.evidence.sessionPerformance && (
+          <section>
+            <h3>14-day session trend</h3>
+            <SessionPerformanceBlockView
+              block={issue.evidence.sessionPerformance}
+              chartOnly
+            />
+          </section>
+        )}
 
         {issue.evidence.walkMetrics && issue.evidence.walkMetrics.length > 0 && (
           <section>
@@ -203,11 +224,6 @@ export function EvidencePanel({
             <p>{issue.evidence.sources.join(', ')}</p>
           </section>
         )}
-
-        <section>
-          <h3>Proposed next check</h3>
-          <p>{issue.evidence.nextCheck}</p>
-        </section>
 
         <details className="details">
           <summary>Supporting counts</summary>

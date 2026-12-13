@@ -358,6 +358,8 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
           blue_dot_baseline: blue?.baseline ?? null,
           blue_dot_delta_pp: blue?.deltaPp ?? null,
           blue_dot_meets: blue?.meetsThreshold ? 1 : 0,
+          current_date: lastDay,
+          baseline_date: priorWeekday,
         },
         comparisonLabel: pos.label,
         chart: {
@@ -441,7 +443,7 @@ export function detectBlueDotWatches(pack: FilteredPack): IssueRecord[] {
         },
         comparisonLabel: `vs. same weekday (${b.baselineDate})`,
         uncertainty: [
-          'Pilot rule: ≥5 pp decline with ≥100 sessions each day.',
+          'Pilot rule: ≥5% decline with ≥100 sessions each day.',
           'Do not average store-day medians across the chain.',
         ],
         sources: ['bi_store_daily.csv'],

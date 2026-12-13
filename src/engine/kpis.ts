@@ -142,7 +142,7 @@ export function buildOpsKpis(
     },
     {
       id: 'weekly_decline',
-      label: 'Stores with ≥5 pp positioning decline',
+      label: 'Stores with ≥5% positioning decline',
       value: `${declining.length} of ${eligible.length}`,
       target: 'Aim for zero among eligible',
       comparisonLabel: label,
@@ -163,7 +163,7 @@ export function buildOpsKpis(
       target: 'Aim for zero among eligible',
       comparisonLabel: label,
       methodology:
-        'Store-day blue_dot_availability_p50 vs the same weekday last week. ≥5 pp decline with ≥100 sessions each day. Missing or low-volume days are separate. Overdue map rechecks stay on the lead store action.',
+        'Store-day blue_dot_availability_p50 vs the same weekday last week. ≥5% decline with ≥100 sessions each day. Missing or low-volume days are separate. Overdue map rechecks stay on the lead store action.',
       tone: blueDeclining.length ? 'watch' : 'ok',
       detail: blue.lowVolume.length
         ? `${blue.lowVolume.length} low-volume / pilot`
@@ -223,7 +223,7 @@ export function classifyRolloutOutcomes(pack: FilteredPack): RolloutStatus[] {
         platform: o.platform,
         appName: o.app_name,
         outcome: 'no_material_decline' as const,
-        reason: `Eligible concurrent comparison with ${sessions} sessions over ${days} days; no ≥${RELEASE_GAP_PP} pp confirmed regression.`,
+        reason: `Eligible concurrent comparison with ${sessions} sessions over ${days} days; no ≥${RELEASE_GAP_PP}% confirmed regression.`,
       };
     }
     if (sessions < RELEASE_WATCH_MIN) {
@@ -302,7 +302,7 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
       id: 'largest_loss',
       label: 'Largest positioning loss vs prior build',
       value: worstGap !== null ? formatPp(worstGap) : 'n/a',
-      target: 'Aim for parity; investigate ≥10 pp with confirmation',
+      target: 'Aim for parity; investigate ≥10% with confirmation',
       comparisonLabel: 'vs. previous app version',
       methodology: 'Pooled positioning rate gap for concurrent version pairs in the rollout window.',
       tone: worstGap !== null && worstGap <= -10 ? 'action' : 'ok',
@@ -311,7 +311,7 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
       id: 'sensor_rise',
       label: 'Largest sensor restart error increase',
       value: worstSensor !== null ? formatPp(worstSensor, 1) : 'n/a',
-      target: 'Aim for no increase; +3 pp corroborates',
+      target: 'Aim for no increase; +3% corroborates',
       comparisonLabel: 'vs. previous app version',
       methodology: 'SENSORS_FAILED_TO_RESTART count / sessions, new vs prior concurrent build.',
       tone: worstSensor !== null && worstSensor >= 3 ? 'action' : 'ok',
@@ -388,7 +388,7 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
       value: `${declining.length} of ${eligible.length} eligible`,
       target: 'Aim for zero',
       comparisonLabel: label,
-      methodology: `≥5 pp positioning drop with ≥${WEEKLY_WATCH_MIN_SESSIONS} sessions. Low-volume / pilot stores listed separately.`,
+      methodology: `≥5% positioning drop with ≥${WEEKLY_WATCH_MIN_SESSIONS} sessions. Low-volume / pilot stores listed separately.`,
       tone: declining.length ? 'watch' : 'ok',
       detail: lowVol.length ? `${lowVol.length} low-volume / pilot` : undefined,
     },

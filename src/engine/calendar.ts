@@ -117,6 +117,11 @@ export function formatShortDateRange(start: string, end: string): string {
   return `${formatShortDate(start)} – ${formatShortDate(end)}`;
 }
 
+/** “on Thu, Dec 3, compared with Thu, Nov 26” from the two compared record dates. */
+export function formatComparedDays(current: string, baseline: string): string {
+  return `on ${formatShortDate(current)}, compared with ${formatShortDate(baseline)}`;
+}
+
 /** Parse planned calendar dates from event text like "Map recheck due Dec 4." */
 export function parsePlannedDateFromText(text: string, referenceYear: number): string | null {
   const iso = text.match(/(\d{4}-\d{2}-\d{2})/);

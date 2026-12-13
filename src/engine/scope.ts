@@ -1,4 +1,10 @@
-import { formatIsoRange, formatMonthDay, formatShortDateRange } from './calendar';
+import {
+  formatComparedDays,
+  formatIsoRange,
+  formatMonthDay,
+  formatShortDate,
+  formatShortDateRange,
+} from './calendar';
 import type { FilteredPack, IssueRecord, RoleId, SummaryDraft } from './types';
 import { formatPp, formatPpProse, formatRatePct } from './rates';
 
@@ -74,7 +80,13 @@ function hqStoreIssue(issue: IssueRecord): IssueRecord {
       ? `In a typical session, the blue dot was reliable for ${formatRatePct(blueCur)}, ${formatPpProse(blueDpp)} from ${formatRatePct(blueBase)} a week earlier.`
       : null;
   const storeName = issue.storeName ?? 'A store';
-  const summary = `At ${storeName}, ${pos} of sessions found a reliable position on Sunday, down from ${prior} a week earlier. Confirm the layout and schedule a map check with Oriient.`;
+  const currentDate = String(issue.evidence.counts.current_date ?? issue.firstSeen ?? '');
+  const baselineDate = String(issue.evidence.counts.baseline_date ?? '');
+  const when =
+    currentDate && baselineDate
+      ? formatComparedDays(currentDate, baselineDate)
+      : 'versus the same weekday a week earlier';
+  const summary = `At ${storeName}, ${pos} of sessions found a reliable position ${when}, down from ${prior}. Confirm the layout and schedule a map check with Oriient.`;
   return {
     ...issue,
     headline: `At ${storeName}, a map check is needed after layout changes`,
@@ -85,7 +97,9 @@ function hqStoreIssue(issue: IssueRecord): IssueRecord {
         sessions != null && positioned != null
           ? `At ${storeName}, ${positioned} of ${sessions} sessions found a reliable position (${pos})`
           : 'Positioning declined versus the same weekday last week',
-        `Compared with ${prior} the Sunday before`,
+        currentDate && baselineDate
+          ? `Compared with ${prior} on ${formatShortDate(baselineDate)}`
+          : `Compared with ${prior} a week earlier`,
         bluePlain,
         'Confirm the layout with the store and arrange a check with Oriient',
       ].filter(Boolean) as string[],
@@ -98,11 +112,13 @@ function hqStoreIssue(issue: IssueRecord): IssueRecord {
         blue_dot_current: typeof blueCur === 'number' ? blueCur : null,
         blue_dot_baseline: typeof blueBase === 'number' ? blueBase : null,
         blue_dot_delta_pp: typeof blueDpp === 'number' ? blueDpp : null,
+        current_date: currentDate || null,
+        baseline_date: baselineDate || null,
       },
       comparisonLabel: issue.evidence.comparisonLabel,
       chart: issue.evidence.chart,
       uncertainty: [
-        'Figures are for this store on the latest Sunday, not the full chain.',
+        'Figures are for this store on the latest complete local day, not the full chain.',
         'Root cause is unconfirmed.',
       ],
       sources: [],
@@ -163,8 +179,8 @@ function hqReleaseIssue(issue: IssueRecord): IssueRecord {
     evidence: {
       labels: [
         `Affected app: ${issue.appName ?? 'Shopper app'} on ${issue.platform ?? 'mobile'}, version ${newVer}`,
-        `${formatRatePct(cur)} on ${newVer} vs ${formatRatePct(base)} on ${priorVer} during ${windowIso}${sample ? ` (${sample})` : ''} — this build window, not all Android sessions on Sunday`,
-        'Sunday shopper KPI across platforms is separate from this build comparison',
+        `${formatRatePct(cur)} on ${newVer} vs ${formatRatePct(base)} on ${priorVer} during ${windowIso}${sample ? ` (${sample})` : ''} — this build window, not all sessions on the latest complete day`,
+        'The daily shopper KPI across platforms is separate from this build comparison',
         isWatch
           ? 'Preliminary watch: keep the sample size visible before expanding the update'
           : 'Ask your mobile lead to review the update before expanding it',

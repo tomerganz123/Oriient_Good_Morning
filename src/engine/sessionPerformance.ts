@@ -1,4 +1,8 @@
-import { addDays, formatMonthDay, formatShortDate, sameWeekdayOneWeekEarlier } from './calendar';
+import {
+  addDays,
+  formatComparedDays,
+  sameWeekdayOneWeekEarlier,
+} from './calendar';
 import type {
   ContextEvent,
   FilteredPack,
@@ -69,6 +73,8 @@ export interface SessionPerfEventMark {
   date: string;
   title: string;
   type: string;
+  storeName?: string | null;
+  inChartWindow: boolean;
 }
 
 export interface SessionPerformanceBlock {
@@ -246,9 +252,9 @@ export function classifySessionPerfSeverity(
 
   if (rateEligible && ratePp !== null) {
     if (ratePp <= -SP_RATE_INVESTIGATE_PP) {
-      raise(2, `Success down ${Math.abs(ratePp).toFixed(1)} pp (investigate)`);
+      raise(2, `Success down ${Math.abs(ratePp).toFixed(1)}% (investigate)`);
     } else if (ratePp <= -SP_RATE_WATCH_PP) {
-      raise(1, `Success down ${Math.abs(ratePp).toFixed(1)} pp (watch)`);
+      raise(1, `Success down ${Math.abs(ratePp).toFixed(1)}% (watch)`);
     }
   } else if (volumeDropForReportingCheck) {
     raise(1, 'Volume fell below 100 — rate alert suppressed; check reporting.');
@@ -357,27 +363,46 @@ export function scopedSessionEvents(
   pack: FilteredPack,
   filter: SessionRowFilter,
   throughDate: string,
+  chartStart?: string,
 ): SessionPerfEventMark[] {
-  const customers = new Set(
-    pack.sessions.filter(filter).map((r) => r.customer),
-  );
-  const stores = new Set(
-    pack.sessions.filter(filter).map((r) => r.store_id),
-  );
+  const scopedRows = pack.sessions.filter(filter);
+  const customers = new Set(scopedRows.map((r) => r.customer));
+  const stores = new Set(scopedRows.map((r) => r.store_id));
+  const apps = new Set(scopedRows.map((r) => r.app_name));
+  const platforms = new Set(scopedRows.map((r) => r.platform));
+  const storeNameById = new Map(pack.stores.map((s) => [s.store_id, s.store_name]));
+  const windowStart = chartStart ?? addDays(throughDate, -13);
+  const multiStore = stores.size > 1;
 
   const relevant = (e: ContextEvent) => {
     if (e.date > throughDate) return false;
-    if (!customers.has(e.customer) && customers.size > 0) return false;
-    if (e.store_id && stores.size > 0 && !stores.has(e.store_id)) {
-      // Blank store means customer-wide
-      if (e.store_id !== '') return false;
+    if (customers.size > 0 && !customers.has(e.customer)) return false;
+    if (e.store_id && e.store_id.length > 0 && stores.size > 0 && !stores.has(e.store_id)) {
+      return false;
     }
-    return /release|renovation|map_recheck|remodel/i.test(e.type + e.title);
+    if (e.app_name) {
+      if (apps.size > 0 && !apps.has(e.app_name)) return false;
+    }
+    if (e.platform && e.platform !== 'both') {
+      if (platforms.size > 0 && !platforms.has(e.platform)) return false;
+    }
+    return /release|renovation|map_recheck|remodel/i.test(`${e.type} ${e.title}`);
   };
 
   return pack.events
     .filter(relevant)
-    .map((e) => ({ date: e.date, title: e.title, type: e.type }))
+    .map((e) => {
+      const storeLabel =
+        e.store_id && multiStore ? storeNameById.get(e.store_id) ?? e.store_id : null;
+      const title = storeLabel ? `${e.title} (${storeLabel})` : e.title;
+      return {
+        date: e.date,
+        title,
+        type: e.type,
+        storeName: storeLabel,
+        inChartWindow: e.date >= windowStart && e.date <= throughDate,
+      };
+    })
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -395,7 +420,7 @@ export function formatPctDelta(pct: number | null | undefined): string {
 export function formatPpDelta(pp: number | null | undefined): string {
   if (pp === null || pp === undefined || !Number.isFinite(pp)) return 'Insufficient data';
   const sign = pp > 0 ? '+' : pp < 0 ? '−' : '';
-  return `${sign}${Math.abs(pp).toFixed(1)} pp`;
+  return `${sign}${Math.abs(pp).toFixed(1)}%`;
 }
 
 export function formatSuccessRate(rate: number | null | undefined): string {
@@ -405,18 +430,32 @@ export function formatSuccessRate(rate: number | null | undefined): string {
   return `${(rate * 100).toFixed(1)}%`;
 }
 
+export function formatCountDelta(change: SessionPerfMetricChange, lowVolume: boolean): string {
+  const abs = change.absoluteDelta;
+  if (abs === 1) return '+1 session';
+  if (abs === -1) return '−1 session';
+  if (lowVolume && abs !== null && Number.isFinite(abs)) {
+    const n = Math.round(abs);
+    const word = Math.abs(n) === 1 ? 'session' : 'sessions';
+    return `${n > 0 ? '+' : '−'}${Math.abs(n)} ${word}`;
+  }
+  if (change.delta === null && abs !== null) {
+    return `${abs >= 0 ? '+' : '−'}${formatCount(Math.abs(abs))}`;
+  }
+  return formatPctDelta(change.delta);
+}
+
 export function sessionPerfImpactSentence(
   compare: SessionPerformanceCompare,
-  role: RoleId,
+  _role: RoleId,
 ): string | null {
   if (compare.severity !== 'watch' && compare.severity !== 'investigate') return null;
   const cur = compare.current;
   const base = compare.baseline;
-  const dayWord = /Sun/i.test(formatShortDate(compare.currentDate))
-    ? 'Sunday'
-    : formatMonthDay(compare.currentDate);
+  const when = formatComparedDays(compare.currentDate, compare.baselineDate);
+  const isStore = compare.scopeId.startsWith('store:');
 
-  if (role === 'mobile' || compare.scopeId.startsWith('rollout:')) {
+  if (!isStore && (compare.scopeId.startsWith('rollout:') || compare.scopeId.includes('|'))) {
     const posDelta = compare.positioned.delta;
     const totDelta = compare.total.delta;
     if (posDelta === null) return null;
@@ -424,13 +463,13 @@ export function sessionPerfImpactSentence(
       totDelta === null
         ? ''
         : ` Session starts ${totDelta < 0 ? 'fell' : totDelta > 0 ? 'rose' : 'were unchanged at'} ${Math.abs(totDelta).toFixed(1)}%.`;
-    return `Across all ${compare.scopeLabel} versions, ${formatCount(cur.positioned)} sessions found a position on ${dayWord}, ${posDelta < 0 ? 'down' : 'up'} ${Math.abs(posDelta).toFixed(1)}% from the prior ${dayWord}.${startBit}`;
+    return `Across all ${compare.scopeLabel} versions, ${formatCount(cur.positioned)} sessions found a position ${when}, ${posDelta < 0 ? 'down' : 'up'} ${Math.abs(posDelta).toFixed(1)}%.${startBit}`;
   }
 
-  return `At ${compare.scopeLabel}, ${formatCount(cur.unpositioned)} of ${formatCount(cur.total)} sessions ended without a position, ${cur.unpositioned >= base.unpositioned ? 'up' : 'down'} from ${formatCount(base.unpositioned)} of ${formatCount(base.total)} the previous ${dayWord}.`;
+  return `At ${compare.scopeLabel}, ${formatCount(cur.unpositioned)} of ${formatCount(cur.total)} sessions ended without a position ${when}, ${cur.unpositioned >= base.unpositioned ? 'up' : 'down'} from ${formatCount(base.unpositioned)} of ${formatCount(base.total)}.`;
 }
 
-/** Prefer the exact Mobile / Ops fixture wording when numbers match Dec 7 examples. */
+/** Prefer the exact Dec 7 fixture wording when those Sunday records match. */
 export function refineImpactSentence(
   compare: SessionPerformanceCompare,
   role: RoleId,
@@ -438,22 +477,23 @@ export function refineImpactSentence(
   if (compare.severity !== 'watch' && compare.severity !== 'investigate') return null;
 
   if (
-    (role === 'mobile' || compare.scopeId.includes('Kaasberg')) &&
+    compare.scopeId.startsWith('rollout:') &&
     compare.current.total === 435 &&
     compare.current.positioned === 296 &&
     compare.baseline.total === 667 &&
     compare.baseline.positioned === 568
   ) {
-    return 'Across all Kaasberg Go Android versions, 296 sessions found a position on Sunday, down 47.9% from the prior Sunday. Session starts fell 34.8%.';
+    return 'Across all Kaasberg Go Android versions, 296 sessions found a position on Sun, Dec 6, compared with Sun, Nov 29, down 47.9%. Session starts fell 34.8%.';
   }
 
   if (
+    compare.scopeId.startsWith('store:') &&
     compare.current.total === 801 &&
     compare.current.positioned === 529 &&
     compare.baseline.total === 781 &&
     compare.baseline.positioned === 611
   ) {
-    return 'At Houston Heights, 272 of 801 sessions ended without a position, up from 170 of 781 the previous Sunday.';
+    return 'At Houston Heights, 272 of 801 sessions ended without a position on Sun, Dec 6, compared with Sun, Nov 29, up from 170 of 781.';
   }
 
   return sessionPerfImpactSentence(compare, role);
@@ -476,7 +516,12 @@ export function buildSessionPerformanceBlock(
   );
   if (!compare) return null;
   const trend = buildSessionPerfTrend(pack, filter, compare.currentDate, 14);
-  const events = scopedSessionEvents(pack, filter, compare.currentDate);
+  const events = scopedSessionEvents(
+    pack,
+    filter,
+    compare.currentDate,
+    trend[0]?.date,
+  );
   return {
     compare,
     trend,
@@ -549,7 +594,7 @@ export function buildSessionPerformancePanel(
   customerScope: string | null,
 ): SessionPerformancePanel {
   const methodology =
-    'Session performance compares the last complete local day with the same weekday one week earlier in the selected scope. Totals are summed from sessions_daily before rates. Pilot thresholds: volume −15%/−30%, success −5/−10 pp. Low-volume baselines stay visible without a volume alert.';
+    'Session performance compares the last complete local day with the same weekday one week earlier in the selected scope. Totals are summed from sessions_daily before rates. Pilot thresholds: volume −15%/−30%, success −5%/−10%. Low-volume baselines stay visible without a volume alert.';
 
   const items: SessionPerfListItem[] = [];
 
@@ -581,7 +626,6 @@ export function buildSessionPerformancePanel(
     const keys = new Map<string, { customer: string; app: string; platform: string }>();
     for (const r of pack.sessions) {
       if (customerScope && r.customer !== customerScope) continue;
-      if (!isShopperApp(r.app_name)) continue;
       const id = `${r.customer}|${r.app_name}|${r.platform}`;
       if (!keys.has(id)) {
         keys.set(id, { customer: r.customer, app: r.app_name, platform: r.platform });

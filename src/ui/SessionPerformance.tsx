@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { SessionPerformanceBlock, SessionPerfListItem } from '../engine/sessionPerformance';
 import {
   formatCount,
-  formatPctDelta,
+  formatCountDelta,
   formatPpDelta,
   formatSuccessRate,
 } from '../engine/sessionPerformance';
@@ -50,11 +50,11 @@ function SessionPerfChart({ block }: { block: SessionPerformanceBlock }) {
   return (
     <div className="sp-chart">
       <div className="sp-chart__plot" role="img" aria-label="14-day total and positioned sessions">
-        {block.trend.map((p) => {
+        {block.trend.map((p, idx) => {
           const tH = p.total == null ? 0 : (p.total / max) * 100;
           const pH = p.positioned == null ? 0 : (p.positioned / max) * 100;
           const active = selected === p.date;
-          const hasEvent = block.events.some((e) => e.date === p.date);
+          const hasEvent = block.events.some((e) => e.inChartWindow && e.date === p.date);
           return (
             <button
               key={p.date}
@@ -76,7 +76,9 @@ function SessionPerfChart({ block }: { block: SessionPerformanceBlock }) {
                 )}
               </span>
               {hasEvent && <span className="sp-chart__mark" title="Scoped event" />}
-              <span className="sp-chart__date">{p.date.slice(5)}</span>
+              <span className="sp-chart__date">
+                {idx % 2 === 0 || p.date === block.compare.currentDate ? p.date.slice(5) : ''}
+              </span>
             </button>
           );
         })}
@@ -115,14 +117,30 @@ function SessionPerfChart({ block }: { block: SessionPerformanceBlock }) {
           </tbody>
         </table>
       )}
-      {block.events.length > 0 && (
+      {block.events.some((e) => e.inChartWindow) && (
         <ul className="sp-events">
-          {block.events.map((e) => (
-            <li key={`${e.date}-${e.title}`}>
-              <strong>{e.date}</strong> — {e.title}
-            </li>
-          ))}
+          {block.events
+            .filter((e) => e.inChartWindow)
+            .map((e) => (
+              <li key={`${e.date}-${e.title}`}>
+                <strong>{e.date}</strong> — {e.title}
+              </li>
+            ))}
         </ul>
+      )}
+      {block.events.some((e) => !e.inChartWindow) && (
+        <details className="details">
+          <summary>Earlier context</summary>
+          <ul className="sp-events">
+            {block.events
+              .filter((e) => !e.inChartWindow)
+              .map((e) => (
+                <li key={`h-${e.date}-${e.title}`}>
+                  <strong>{e.date}</strong> — {e.title}
+                </li>
+              ))}
+          </ul>
+        </details>
       )}
     </div>
   );
@@ -132,10 +150,14 @@ export function SessionPerformanceBlockView({
   block,
   showChart = true,
   compact = false,
+  metricsOnly = false,
+  chartOnly = false,
 }: {
   block: SessionPerformanceBlock;
   showChart?: boolean;
   compact?: boolean;
+  metricsOnly?: boolean;
+  chartOnly?: boolean;
 }) {
   const c = block.compare;
   const unposDetail =
@@ -143,35 +165,40 @@ export function SessionPerformanceBlockView({
       ? `${c.unpositioned.absoluteDelta > 0 ? '+' : ''}${Math.round(c.unpositioned.absoluteDelta)} sessions`
       : undefined;
 
+  if (chartOnly) {
+    return (
+      <div className={`sp-block ${compact ? 'is-compact' : ''}`}>
+        <SessionPerfChart block={block} />
+      </div>
+    );
+  }
+
   return (
     <div className={`sp-block ${compact ? 'is-compact' : ''}`}>
       <p className="freshness">
         {c.populationLabel} · {c.baselineDate} → {c.currentDate}
-        {c.lowVolume ? ' · low volume' : ''}
-        {c.severity !== 'ok' ? ` · ${c.severity.replace('_', ' ')}` : ''}
+        {c.severity !== 'ok' && c.severity !== 'low_volume'
+          ? ` · ${c.severity.replace('_', ' ')}`
+          : ''}
       </p>
       <div className="sp-metrics">
         <MetricCell
           label="Total sessions"
           baseline={formatCount(c.baseline.total)}
           current={formatCount(c.current.total)}
-          change={
-            c.total.delta === null && c.total.absoluteDelta !== null
-              ? `${c.total.absoluteDelta >= 0 ? '+' : '−'}${formatCount(Math.abs(c.total.absoluteDelta))}`
-              : formatPctDelta(c.total.delta)
-          }
+          change={formatCountDelta(c.total, c.lowVolume)}
         />
         <MetricCell
           label="Positioned"
           baseline={formatCount(c.baseline.positioned)}
           current={formatCount(c.current.positioned)}
-          change={formatPctDelta(c.positioned.delta)}
+          change={formatCountDelta(c.positioned, c.lowVolume)}
         />
         <MetricCell
           label="Unpositioned"
           baseline={formatCount(c.baseline.unpositioned)}
           current={formatCount(c.current.unpositioned)}
-          change={formatPctDelta(c.unpositioned.delta)}
+          change={formatCountDelta(c.unpositioned, c.lowVolume)}
           detail={unposDetail}
         />
         <MetricCell
@@ -182,8 +209,8 @@ export function SessionPerformanceBlockView({
         />
       </div>
       <p className="freshness">{c.severityReason}</p>
-      {showChart && <SessionPerfChart block={block} />}
-      <p className="freshness">{block.note}</p>
+      {showChart && !metricsOnly && <SessionPerfChart block={block} />}
+      {!metricsOnly && <p className="freshness">{block.note}</p>}
     </div>
   );
 }

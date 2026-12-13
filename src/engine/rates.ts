@@ -32,19 +32,19 @@ export function formatRatePct(r: number | null | undefined, digits = 1): string 
 export function formatPp(pp: number | null | undefined, digits = 1): string {
   const v = finiteOrNull(pp ?? null);
   if (v === null) return 'Insufficient data';
-  if (v === 0) return `0.0 pp`;
+  if (v === 0) return `0.0%`;
   const sign = v > 0 ? '+' : '−'; // unicode minus; never produce "down -8.3"
-  return `${sign}${Math.abs(v).toFixed(digits)} pp`;
+  return `${sign}${Math.abs(v).toFixed(digits)}%`;
 }
 
-/** Prose helper: "down 8.3 pp" / "up 8.3 pp" without a double minus. */
+/** Prose helper: "down 8.3%" / "up 8.3%" without a double minus. */
 export function formatPpProse(pp: number | null | undefined, digits = 1): string {
   const v = finiteOrNull(pp ?? null);
   if (v === null) return 'Insufficient data';
-  if (Math.abs(v) < 0.05) return `${(0).toFixed(digits)} pp`;
+  if (Math.abs(v) < 0.05) return `${(0).toFixed(digits)}%`;
   return v < 0
-    ? `down ${Math.abs(v).toFixed(digits)} pp`
-    : `up ${v.toFixed(digits)} pp`;
+    ? `down ${Math.abs(v).toFixed(digits)}%`
+    : `up ${v.toFixed(digits)}%`;
 }
 
 export function formatMapScore(score: number | null | undefined): string {

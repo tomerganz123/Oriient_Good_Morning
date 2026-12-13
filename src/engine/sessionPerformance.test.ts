@@ -99,7 +99,7 @@ describe('session performance numerics (Dec 7)', () => {
     const sp = release.evidence.sessionPerformance!;
     expect(sp.compare.current.total).toBe(435);
     expect(sp.compare.current.positioned).toBe(296);
-    expect(mobile.leadImpactSentence).toMatch(/296 sessions found a position on Sunday/);
+    expect(mobile.leadImpactSentence).toMatch(/296 sessions found a position on Sun, Dec 6/);
     expect(mobile.leadImpactSentence).toMatch(/34\.8%/);
   });
 

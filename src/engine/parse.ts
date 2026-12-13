@@ -106,6 +106,30 @@ function parseJsonl(filePath: string): SdkLogRow[] {
   });
 }
 
+/** Pull app and platform from release/context text during ingestion. */
+export function enrichContextEvent(
+  e: Pick<ContextEvent, 'date' | 'customer' | 'store_id' | 'type' | 'title' | 'details'>,
+): ContextEvent {
+  const blob = `${e.title} ${e.details}`;
+  let app_name: string | null = null;
+  if (/Hollis Shopper/i.test(blob)) app_name = 'Hollis Shopper';
+  else if (/Hollis Associate/i.test(blob)) app_name = 'Hollis Associate';
+  else if (/Kaasberg Go/i.test(blob)) app_name = 'Kaasberg Go';
+  else if (/Kaasberg Associate/i.test(blob)) app_name = 'Kaasberg Associate';
+
+  let platform: ContextEvent['platform'] = null;
+  const androidOnly = /Android only|\(Android\)/i.test(blob) && !/iOS/i.test(blob);
+  const iosOnly = /iOS only|\(iOS\)/i.test(blob) && !/Android/i.test(blob);
+  if (androidOnly) platform = 'Android';
+  else if (iosOnly) platform = 'iOS';
+  else if (/iOS and Android|both platforms/i.test(blob)) platform = 'both';
+  else if (e.type === 'app_release' && app_name && /Shopper|Go/i.test(app_name)) {
+    platform = 'both';
+  }
+
+  return { ...e, app_name, platform };
+}
+
 export function loadDataPack(dataDir: string): DataPack {
   const stores = parseCsv(path.join(dataDir, 'stores.csv'), storeSchema) as Store[];
   const bi = parseCsv(path.join(dataDir, 'bi_store_daily.csv'), biSchema) as BiStoreDay[];
@@ -113,10 +137,9 @@ export function loadDataPack(dataDir: string): DataPack {
     path.join(dataDir, 'sessions_daily.csv'),
     sessionSchema,
   ) as SessionDaily[];
-  const events = parseCsv(path.join(dataDir, 'context_events.csv'), eventSchema).map((e) => ({
-    ...e,
-    store_id: e.store_id ?? '',
-  })) as ContextEvent[];
+  const events = parseCsv(path.join(dataDir, 'context_events.csv'), eventSchema).map((e) =>
+    enrichContextEvent({ ...e, store_id: e.store_id ?? '' }),
+  ) as ContextEvent[];
   const logs = parseJsonl(path.join(dataDir, 'sdk_session_end_logs.jsonl'));
   return { stores, bi, sessions, logs, events };
 }
