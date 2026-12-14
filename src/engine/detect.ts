@@ -16,6 +16,7 @@ import { joinSessionsWithLogs } from './parse';
 import { deltaPp, formatMapScore, formatPp, formatPpProse, formatRatePct, rate } from './rates';
 import type {
   AlertKind,
+  AttachedStoreEvidence,
   FilteredPack,
   IssueRecord,
   MetricVisibility,
@@ -625,18 +626,62 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
     const oldSensor = endReasonRate(oldGroups, 'SENSORS_FAILED_TO_RESTART');
     const sensorRisePp = deltaPp(newSensor.rate, oldSensor.rate);
 
-    const storeIds = [...new Set(newRows.map((r) => r.store_id))];
-    const confirmingStores: string[] = [];
+    const storeIds = [...new Set([...newRows, ...oldRows].map((r) => r.store_id))];
+    const attachedStores: AttachedStoreEvidence[] = [];
     for (const storeId of storeIds) {
+      const storeName =
+        pack.stores.find((s) => s.store_id === storeId)?.store_name ?? storeId;
       const ns = poolSessions(newRows.filter((r) => r.store_id === storeId));
       const os = poolSessions(oldRows.filter((r) => r.store_id === storeId));
-      if (ns.sessions < RELEASE_STORE_MIN || os.sessions < RELEASE_STORE_MIN) continue;
       const g = deltaPp(
         rate(ns.positioned, ns.sessions).rate,
         rate(os.positioned, os.sessions).rate,
       );
-      if (g !== null && g <= -RELEASE_GAP_PP) confirmingStores.push(storeId);
+      if (ns.sessions < RELEASE_STORE_MIN || os.sessions < RELEASE_STORE_MIN) {
+        attachedStores.push({
+          storeId,
+          storeName,
+          newPositioned: ns.positioned,
+          newSessions: ns.sessions,
+          oldPositioned: os.positioned,
+          oldSessions: os.sessions,
+          gapPp: g,
+          status: 'insufficient_sample',
+          reason: `Fewer than ${RELEASE_STORE_MIN} sessions per build — cannot corroborate the store-level signal.`,
+        });
+        continue;
+      }
+      if (g !== null && g <= -RELEASE_GAP_PP) {
+        attachedStores.push({
+          storeId,
+          storeName,
+          newPositioned: ns.positioned,
+          newSessions: ns.sessions,
+          oldPositioned: os.positioned,
+          oldSessions: os.sessions,
+          gapPp: g,
+          status: 'confirming',
+        });
+      } else {
+        attachedStores.push({
+          storeId,
+          storeName,
+          newPositioned: ns.positioned,
+          newSessions: ns.sessions,
+          oldPositioned: os.positioned,
+          oldSessions: os.sessions,
+          gapPp: g,
+          status: 'no_material_gap',
+          reason: 'Same-date build gap is below the 10 pp corroboration threshold.',
+        });
+      }
     }
+    const confirmingStores = attachedStores
+      .filter((s) => s.status === 'confirming')
+      .map((s) => s.storeId);
+    const confirmingStoreNames = attachedStores
+      .filter((s) => s.status === 'confirming')
+      .map((s) => s.storeName);
 
     const datesWithBoth = windowDates.filter((d) => {
       const n = newRows.filter((r) => r.date === d);
@@ -692,8 +737,18 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
       ? `Positioning ${formatRatePct(newRate.rate)} vs ${formatRatePct(oldRate.rate)} on prior ${prior.app_version} (${formatPp(gap)}) over ${windowLabel}. ≥100 m ${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)}. ${assessment.label}.`
       : `Preliminary watch: ${neu.app_version} positioned ${sampleNote} (${formatRatePct(newRate.rate)} vs ${formatRatePct(oldRate.rate)}; ${formatPp(gap)}) on ${windowLabel}. Sample is still building — not a confirmed release review.`;
 
+    const insufficient = attachedStores.filter((s) => s.status === 'insufficient_sample');
+    const storeLabels = confirmingStoreNames.length
+      ? `Confirming stores (${confirmingStoreNames.length}): ${confirmingStoreNames.join(', ')}`
+      : 'Confirming stores: none';
+    const insufficientLabel = insufficient.length
+      ? `Insufficient sample: ${insufficient
+          .map((s) => `${s.storeName} (${s.oldPositioned}/${s.oldSessions} → ${s.newPositioned}/${s.newSessions})`)
+          .join('; ')}`
+      : null;
+
     issues.push({
-      id: `release:${neu.customer}|${neu.bundle_id}|${neu.platform}|${neu.app_version}`,
+      id: `release:${neu.customer}|${neu.bundle_id}|${neu.platform}|${neu.app_version}|${neu.sdk_version}|${neu.firstSeen}`,
       kind: 'release_review',
       urgency,
       owner: 'mobile',
@@ -701,9 +756,9 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
       bundleId: neu.bundle_id,
       platform: neu.platform,
       appName: neu.app_name,
-      headline: `${neu.app_name} ${neu.platform} ${neu.app_version} needs ${
-        meetsReview ? 'review' : 'watch'
-      }`,
+      headline: meetsReview
+        ? `${neu.app_name} on ${neu.platform} needs a rollout review`
+        : `${neu.app_name} ${neu.platform} ${neu.app_version} needs watch`,
       summary,
       firstSeen: neu.firstSeen,
       alertKinds: meetsReview
@@ -720,7 +775,8 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
           `Avg walk ${walkKpiCmp.current.avgWalkDistanceM?.toFixed(0) ?? 'n/a'} m vs ${walkKpiCmp.baseline.avgWalkDistanceM?.toFixed(0) ?? 'n/a'} m; duration ${walkKpiCmp.current.avgSessionDurationMin?.toFixed(1) ?? 'n/a'} vs ${walkKpiCmp.baseline.avgSessionDurationMin?.toFixed(1) ?? 'n/a'} min`,
           mixLabel,
           `SENSORS_FAILED_TO_RESTART ${formatRatePct(newSensor.rate)} vs ${formatRatePct(oldSensor.rate)}`,
-          `Confirming stores: ${confirmingStores.join(', ') || 'none'}`,
+          storeLabels,
+          ...(insufficientLabel ? [insufficientLabel] : []),
           `Assessment: ${assessment.label}`,
         ],
         counts: {
@@ -752,6 +808,7 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
           timeout_old: oldTimeout.count,
           confirming_stores: confirmingStores.length,
           confirming_dates: datesWithBoth.length,
+          confirming_store_ids: confirmingStores.join(','),
         },
         comparisonLabel: 'vs. previous app version',
         chart: {
@@ -789,6 +846,7 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
           'Avoid attributing every failure to the update.',
           'Shorter sessions and walks could be consequences of failures or abandonment; aggregates cannot establish causality.',
           '≥100 m positioning is success among sessions that eventually walked 100 m — not time-to-fix within 100 m.',
+          'Store attachments support investigation; they do not prove the SDK caused every failure.',
           assessment.mix.note,
         ],
         sources: [
@@ -811,6 +869,7 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
           residualPp: assessment.mix.residualPp,
         },
         walkMetrics: walkMetricsForRole(walkKpiCmp, 'mobile'),
+        attachedStores,
       },
     });
 
@@ -1011,26 +1070,51 @@ export function issueRankBucket(
   const isWatch = i.urgency === 'watch' || i.kind === 'weekly_watch';
   if (roleOwner === 'hq') return isWatch ? 1 : 0;
   const owned = roleOwner === 'ops' ? i.owner === 'ops' : i.owner === 'mobile';
-  // Owned actions → owned watches → other-team actions → other watches.
-  if (owned && !isWatch) return 0;
-  if (owned && isWatch) return 1;
-  if (!owned && !isWatch) return 2;
+  // Actions before watches. Within a severity, prefer the current role's ownership.
+  // A cross-team action must outrank a local watch.
+  if (!isWatch && owned) return 0;
+  if (!isWatch && !owned) return 1;
+  if (isWatch && owned) return 2;
   return 3;
 }
 
-export function linkAndRankIssues(
+function confirmingStoreIdsFromReleases(releaseIssues: IssueRecord[]): Set<string> {
+  const ids = new Set<string>();
+  for (const r of releaseIssues) {
+    for (const s of r.evidence.attachedStores ?? []) {
+      if (s.status === 'confirming') ids.add(s.storeId);
+    }
+    const raw = r.evidence.counts.confirming_store_ids;
+    if (typeof raw === 'string' && raw.length > 0) {
+      for (const id of raw.split(',')) {
+        if (id) ids.add(id);
+      }
+    }
+  }
+  return ids;
+}
+
+export function assembleRankedIssues(
   storeIssues: IssueRecord[],
   releaseIssues: IssueRecord[],
   watches: IssueRecord[],
   roleOwner: 'ops' | 'mobile' | 'hq',
-): { ranked: IssueRecord[]; overflowCount: number } {
-  // Dedupe weekly watches under store health for same store
-  const storeHealthIds = new Set(storeIssues.map((i) => i.storeId));
+): IssueRecord[] {
+  const storeHealthIds = new Set(
+    storeIssues.map((i) => i.storeId).filter((id): id is string => Boolean(id)),
+  );
+  const releaseConfirmingIds = confirmingStoreIdsFromReleases(releaseIssues);
+
+  // Fold corroborating release stores into the release; keep independent map actions.
   const filteredWatches = mergeStoreSignalWatches(
-    watches.filter((w) => !storeHealthIds.has(w.storeId)),
+    watches.filter((w) => {
+      if (!w.storeId) return true;
+      if (storeHealthIds.has(w.storeId)) return false;
+      if (releaseConfirmingIds.has(w.storeId)) return false;
+      return true;
+    }),
   );
 
-  // Link release issues that touch same customer as store issues
   for (const s of storeIssues) {
     for (const r of releaseIssues) {
       if (r.customer === s.customer) {
@@ -1040,14 +1124,38 @@ export function linkAndRankIssues(
     }
   }
 
+  // Link suppressed confirming-store watches into the release for investigation trails.
+  for (const r of releaseIssues) {
+    for (const storeId of confirmingStoreIdsFromReleases([r])) {
+      const ghostId = `weekly_watch:${storeId}`;
+      if (!r.linkedIssueIds.includes(ghostId)) r.linkedIssueIds.push(ghostId);
+    }
+  }
+
   const all = [...storeIssues, ...releaseIssues, ...filteredWatches];
 
   all.sort((a, b) => {
     const bucket = issueRankBucket(a, roleOwner) - issueRankBucket(b, roleOwner);
     if (bucket !== 0) return bucket;
+    const gapA =
+      typeof a.evidence.counts.gap_pp === 'number' ? a.evidence.counts.gap_pp : 0;
+    const gapB =
+      typeof b.evidence.counts.gap_pp === 'number' ? b.evidence.counts.gap_pp : 0;
+    // Larger magnitude declines first within a bucket.
+    if (gapA !== gapB) return gapA - gapB;
     return a.id.localeCompare(b.id);
   });
 
+  return all;
+}
+
+export function linkAndRankIssues(
+  storeIssues: IssueRecord[],
+  releaseIssues: IssueRecord[],
+  watches: IssueRecord[],
+  roleOwner: 'ops' | 'mobile' | 'hq',
+): { ranked: IssueRecord[]; overflowCount: number } {
+  const all = assembleRankedIssues(storeIssues, releaseIssues, watches, roleOwner);
   const ranked = all.slice(0, 3);
   return { ranked, overflowCount: Math.max(0, all.length - 3) };
 }

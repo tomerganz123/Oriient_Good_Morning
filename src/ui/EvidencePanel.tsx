@@ -45,26 +45,71 @@ export function EvidencePanel({
           </p>
         </section>
 
-        {issue.evidence.sessionPerformance && (
+        <section>
+          <h3>Why it fired</h3>
+          <ul>
+            {issue.evidence.labels.map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+          {issue.evidence.comparisonLabel && (
+            <p className="freshness">Comparison: {issue.evidence.comparisonLabel}</p>
+          )}
+        </section>
+
+        {issue.evidence.attachedStores && issue.evidence.attachedStores.length > 0 && (
           <section>
-            <h3>Session performance</h3>
-            {issue.kind === 'release_review' && (
-              <p className="freshness">
-                Daily change across all versions for this app and platform — separate from the
-                new-vs-prior build comparison below.
-              </p>
+            <h3>Stores in this release</h3>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}>
+              <thead>
+                <tr>
+                  <th align="left">Store</th>
+                  <th align="right">Prior</th>
+                  <th align="right">New</th>
+                  <th align="right">Gap</th>
+                </tr>
+              </thead>
+              <tbody>
+                {issue.evidence.attachedStores.map((s) => (
+                  <tr key={s.storeId}>
+                    <td>
+                      {s.storeName}
+                      {s.status === 'insufficient_sample'
+                        ? ' · insufficient sample'
+                        : s.status === 'confirming'
+                          ? ''
+                          : ' · no material gap'}
+                    </td>
+                    <td align="right">
+                      {s.oldPositioned}/{s.oldSessions}
+                    </td>
+                    <td align="right">
+                      {s.newPositioned}/{s.newSessions}
+                    </td>
+                    <td align="right">
+                      {s.gapPp === null
+                        ? '—'
+                        : `${s.gapPp > 0 ? '+' : ''}${s.gapPp.toFixed(1)} pp`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {issue.evidence.attachedStores.some((s) => s.reason) && (
+              <ul className="freshness">
+                {issue.evidence.attachedStores
+                  .filter((s) => s.reason)
+                  .map((s) => (
+                    <li key={`r-${s.storeId}`}>
+                      {s.storeName}: {s.reason}
+                    </li>
+                  ))}
+              </ul>
             )}
-            {issue.evidence.sessionPerformance.impactSentence && (
-              <p>{issue.evidence.sessionPerformance.impactSentence}</p>
-            )}
-            <SessionPerformanceBlockView
-              block={issue.evidence.sessionPerformance}
-              metricsOnly
-            />
           </section>
         )}
 
-        {issue.evidence.assessment && (
+        {issue.evidence.assessment && !isHq && (
           <section>
             <h3>Behavior vs technical</h3>
             <p>
@@ -80,21 +125,28 @@ export function EvidencePanel({
         )}
 
         <section>
-          <h3>Why it fired</h3>
-          <ul>
-            {issue.evidence.labels.map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
-          {issue.evidence.comparisonLabel && (
-            <p className="freshness">Comparison: {issue.evidence.comparisonLabel}</p>
-          )}
-        </section>
-
-        <section>
           <h3>Proposed next check</h3>
           <p>{issue.evidence.nextCheck}</p>
         </section>
+
+        {issue.evidence.sessionPerformance && (
+          <section>
+            <h3>Daily impact (all versions)</h3>
+            {issue.kind === 'release_review' && (
+              <p className="freshness">
+                Daily change across all versions for this app and platform — separate from the
+                new-vs-prior build comparison above.
+              </p>
+            )}
+            {issue.evidence.sessionPerformance.impactSentence && (
+              <p>{issue.evidence.sessionPerformance.impactSentence}</p>
+            )}
+            <SessionPerformanceBlockView
+              block={issue.evidence.sessionPerformance}
+              metricsOnly
+            />
+          </section>
+        )}
 
         {issue.evidence.sessionPerformance && (
           <section>

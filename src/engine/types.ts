@@ -136,6 +136,19 @@ export interface WalkMetricRow {
   visibility: MetricVisibility;
 }
 
+/** Store-level evidence folded under a release incident. */
+export interface AttachedStoreEvidence {
+  storeId: string;
+  storeName: string;
+  newPositioned: number;
+  newSessions: number;
+  oldPositioned: number;
+  oldSessions: number;
+  gapPp: number | null;
+  status: 'confirming' | 'insufficient_sample' | 'no_material_gap';
+  reason?: string;
+}
+
 export interface IssueEvidence {
   labels: string[];
   counts: Record<string, string | number | null>;
@@ -162,6 +175,8 @@ export interface IssueEvidence {
   walkMetrics?: WalkMetricRow[];
   /** Weekly session volume / success block for evidence and disclosures. */
   sessionPerformance?: import('./sessionPerformance').SessionPerformanceBlock;
+  /** Confirming and non-confirming stores under a release review. */
+  attachedStores?: AttachedStoreEvidence[];
 }
 
 export interface IssueRecord {
@@ -288,6 +303,8 @@ export interface MorningSnapshot {
   principle: string;
   controls: ControlComparison[];
   secondaryTeamLine: string | null;
+  /** When set, secondaryTeamLine opens this issue's evidence without changing scope. */
+  secondaryIssueId: string | null;
   rolloutStatuses: RolloutStatus[];
   /** Collapsed Session performance disclosure under headline KPIs. */
   sessionPerformance: import('./sessionPerformance').SessionPerformancePanel | null;

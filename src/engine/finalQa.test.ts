@@ -116,10 +116,15 @@ describe('Final QA regressions', () => {
     expect(mobileHollis.secondaryTeamLine).toBeNull();
 
     const opsKaas = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'ops', 'Kaasberg');
-    expect(opsKaas.issues[0]?.owner).toBe('ops');
-    expect(opsKaas.issues[0]?.urgency).toBe('watch');
-    expect(opsKaas.secondaryTeamLine).toMatch(/Mobile owns/i);
-    expect(opsKaas.decisionLine).not.toMatch(/Mobile owns/i);
+    expect(opsKaas.issues[0]?.kind).toBe('release_review');
+    expect(opsKaas.issues[0]?.owner).toBe('mobile');
+    expect(opsKaas.issues[0]?.urgency).toBe('action');
+    expect(opsKaas.decisionLine).toMatch(/needs a rollout review/i);
+    expect(opsKaas.secondaryTeamLine).toMatch(/Mobile owns this/i);
+    expect(opsKaas.secondaryIssueId).toBe(opsKaas.issues[0]?.id);
+    expect(opsKaas.allIssues.some((i) => i.kind === 'weekly_watch' && i.storeId === 'KB-202')).toBe(
+      false,
+    );
 
     const mobile = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'mobile');
     expect(mobile.kpis.find((k) => k.id === 'rollout_regressions')?.label).toBe(

@@ -257,6 +257,21 @@ button {
   font-size: 0.95rem;
 }
 
+button.linkish {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+
+button.linkish:hover {
+  color: var(--ink);
+}
+
 .briefing {
   font-size: 1.1rem;
   line-height: 1.45;

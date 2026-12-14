@@ -168,19 +168,42 @@ function hqReleaseIssue(issue: IssueRecord): IssueRecord {
     newPos !== null && newSess !== null && oldPos !== null && oldSess !== null
       ? `${newPos}/${newSess} vs ${oldPos}/${oldSess}`
       : null;
+  const confirming = (issue.evidence.attachedStores ?? []).filter((s) => s.status === 'confirming');
+  const insufficient = (issue.evidence.attachedStores ?? []).filter(
+    (s) => s.status === 'insufficient_sample',
+  );
+  const storeBit = confirming.length
+    ? ` ${confirming.length} stores show the same pattern${
+        insufficient.length
+          ? `; ${insufficient.length} more ${insufficient.length === 1 ? 'has' : 'have'} too little data`
+          : ''
+      }.`
+    : '';
   const summary = isWatch
     ? `On ${windowLabel}, ${formatRatePct(cur)} of ${issue.appName ?? 'Kaasberg Go'} ${issue.platform ?? 'Android'} sessions on version ${newVer} found a reliable position${sample ? ` (${sample})` : ''}, compared with ${formatRatePct(base)} on ${priorVer}. This is a preliminary watch while the sample builds — ask your mobile lead before treating it as a confirmed review.`
-    : `From ${windowLabel}, ${formatRatePct(cur)} of ${issue.appName ?? 'Kaasberg Go'} ${issue.platform ?? 'Android'} sessions on version ${newVer} found a reliable position, compared with ${formatRatePct(base)} on ${priorVer}. Ask your mobile lead to review the update before expanding it.`;
+    : `From ${windowLabel}, ${formatRatePct(cur)} of ${issue.appName ?? 'Kaasberg Go'} ${issue.platform ?? 'Android'} sessions on version ${newVer} found a reliable position, compared with ${formatRatePct(base)} on ${priorVer}.${storeBit} Ask your mobile lead to review the update before expanding it.`;
+
+  const storeLabels = [
+    ...confirming.map(
+      (s) =>
+        `${s.storeName}: ${s.oldPositioned}/${s.oldSessions} → ${s.newPositioned}/${s.newSessions} (${s.gapPp !== null ? `${s.gapPp.toFixed(1)} pp` : 'n/a'})`,
+    ),
+    ...insufficient.map(
+      (s) =>
+        `${s.storeName}: too little data (${s.oldPositioned}/${s.oldSessions} → ${s.newPositioned}/${s.newSessions})`,
+    ),
+  ];
 
   return {
     ...issue,
-    headline: `${issue.appName ?? 'App'} ${issue.platform ?? ''} ${newVer} needs ${isWatch ? 'watch' : 'review'}`,
+    headline: `${issue.appName ?? 'App'} on ${issue.platform ?? 'Android'} needs ${isWatch ? 'watch' : 'a rollout review'}`,
     summary,
     evidence: {
       labels: [
         `Affected app: ${issue.appName ?? 'Shopper app'} on ${issue.platform ?? 'mobile'}, version ${newVer}`,
         `${formatRatePct(cur)} on ${newVer} vs ${formatRatePct(base)} on ${priorVer} during ${windowIso}${sample ? ` (${sample})` : ''} — this build window, not all sessions on the latest complete day`,
         'The daily shopper KPI across platforms is separate from this build comparison',
+        ...storeLabels,
         isWatch
           ? 'Preliminary watch: keep the sample size visible before expanding the update'
           : 'Ask your mobile lead to review the update before expanding it',
@@ -197,6 +220,7 @@ function hqReleaseIssue(issue: IssueRecord): IssueRecord {
         prior_version: priorVer,
         window_start: windowStart || null,
         window_end: windowEnd || null,
+        confirming_stores: confirming.length,
       },
       comparisonLabel: 'vs. previous app version',
       chart: issue.evidence.chart
@@ -230,6 +254,7 @@ function hqReleaseIssue(issue: IssueRecord): IssueRecord {
           ...m,
           visibility: m.id === 'overall' || m.id === 'walk100' ? 'supporting' : 'detail',
         })),
+      attachedStores: issue.evidence.attachedStores,
     },
   };
 }

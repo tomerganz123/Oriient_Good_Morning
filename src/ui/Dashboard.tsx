@@ -89,7 +89,23 @@ export function Dashboard({
         )}
         {snapshot.secondaryTeamLine && (
           <p className="freshness" style={{ marginTop: '0.5rem' }}>
-            {snapshot.secondaryTeamLine}
+            {snapshot.secondaryIssueId ? (
+              <button
+                type="button"
+                className="linkish"
+                onClick={() => {
+                  const target =
+                    snapshot.allIssues.find((i) => i.id === snapshot.secondaryIssueId) ??
+                    snapshot.issues.find((i) => i.id === snapshot.secondaryIssueId) ??
+                    null;
+                  if (target) setEvidenceIssue(target);
+                }}
+              >
+                {snapshot.secondaryTeamLine}
+              </button>
+            ) : (
+              snapshot.secondaryTeamLine
+            )}
           </p>
         )}
       </header>

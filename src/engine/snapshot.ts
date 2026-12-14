@@ -1,10 +1,10 @@
 import { formatComparedDays, sameWeekdayOneWeekEarlier } from './calendar';
 import {
+  assembleRankedIssues,
   detectBlueDotWatches,
   detectReleaseReviews,
   detectStoreHealth,
   detectWeeklyWatches,
-  issueRankBucket,
   linkAndRankIssues,
   mergeStoreSignalWatches,
 } from './detect';
@@ -168,8 +168,30 @@ function decisionLineFor(
     return lead;
   }
 
-  const lead = ownedAction ?? ownedWatch ?? primary;
+  // Follow ranked primary so a cross-team action can lead when it outranks local watches.
+  const lead = primary ?? ownedAction ?? ownedWatch;
   if (!lead) return 'No action required under current detectors.';
+
+  if (role === 'ops' && lead.kind === 'release_review') {
+    const cur =
+      typeof lead.evidence.counts.new_positioned === 'number' &&
+      typeof lead.evidence.counts.new_sessions === 'number' &&
+      lead.evidence.counts.new_sessions > 0
+        ? lead.evidence.counts.new_positioned / lead.evidence.counts.new_sessions
+        : null;
+    const base =
+      typeof lead.evidence.counts.old_positioned === 'number' &&
+      typeof lead.evidence.counts.old_sessions === 'number' &&
+      lead.evidence.counts.old_sessions > 0
+        ? lead.evidence.counts.old_positioned / lead.evidence.counts.old_sessions
+        : null;
+    const confirming = lead.evidence.counts.confirming_stores;
+    const storeBit =
+      typeof confirming === 'number' && confirming >= 2
+        ? ` ${confirming} stores show the same pattern.`
+        : '';
+    return `${lead.appName ?? 'App'} on ${lead.platform ?? 'Android'} needs a rollout review. The new version found a position in ${formatRatePct(cur)} of sessions, down from ${formatRatePct(base)} on the previous version.${storeBit}`;
+  }
 
   if (role === 'ops' && lead.kind === 'store_health') {
     const pos = formatRatePct(
@@ -250,26 +272,35 @@ function decisionLineFor(
   return `${lead.headline}. Owner: ${lead.owner}.`;
 }
 
-function secondaryTeamLine(
+function secondaryTeamCue(
   role: RoleId,
   issues: MorningSnapshot['issues'],
   decisionLine: string,
   primary: IssueRecord | undefined,
-): string | null {
+): { line: string; issueId: string } | null {
   if (role === 'ops') {
-    const mobile = issues.find((i) => i.owner === 'mobile');
+    const mobile = issues.find((i) => i.owner === 'mobile' && i.kind === 'release_review');
     if (!mobile) return null;
-    if (primary?.owner === 'mobile') return null;
+    if (primary?.id === mobile.id) {
+      return { line: 'Mobile owns this', issueId: mobile.id };
+    }
     if (/Mobile owns/i.test(decisionLine)) return null;
     const gap = mobile.evidence.counts.gap_pp;
-    return `Also: Mobile owns ${mobile.appName ?? 'a release'} ${mobile.platform ?? ''} (${typeof gap === 'number' && Number.isFinite(gap) ? formatPp(gap) : 'review'}).`;
+    return {
+      line: `Mobile owns ${mobile.appName ?? 'a release'} ${mobile.platform ?? ''} (${typeof gap === 'number' && Number.isFinite(gap) ? formatPp(gap) : 'review'})`,
+      issueId: mobile.id,
+    };
   }
   if (role === 'mobile') {
-    const ops = issues.find((i) => i.owner === 'ops');
+    // Only surface independent Ops map actions — not store watches folded under a release.
+    const ops = issues.find((i) => i.owner === 'ops' && i.kind === 'store_health');
     if (!ops) return null;
     if (/Ops owns/i.test(decisionLine)) return null;
     if (primary?.owner === 'ops' && primary.kind === 'store_health') return null;
-    return `Also: Ops owns ${ops.storeName ?? 'a store map issue'}.`;
+    return {
+      line: `Ops owns ${ops.storeName ?? 'a store map issue'}`,
+      issueId: ops.id,
+    };
   }
   return null;
 }
@@ -329,18 +360,12 @@ export function buildMorningSnapshot(
     identity.ownerBias,
   );
 
-  // Full ranked list for Show all (same ownership preference as top-3).
-  const fullSorted = (() => {
-    const storeHealthIds = new Set(scopedStore.map((i) => i.storeId));
-    const filteredWatches = scopedWatches.filter((w) => !storeHealthIds.has(w.storeId));
-    const all = [...scopedStore, ...scopedRelease, ...filteredWatches];
-    return all.sort((a, b) => {
-      const bucket =
-        issueRankBucket(a, identity.ownerBias) - issueRankBucket(b, identity.ownerBias);
-      if (bucket !== 0) return bucket;
-      return a.id.localeCompare(b.id);
-    });
-  })();
+  const fullSorted = assembleRankedIssues(
+    scopedStore,
+    scopedRelease,
+    scopedWatches,
+    identity.ownerBias,
+  );
 
   const withWalk = applyRoleWalkMetrics(ranked, role).map((i) =>
     attachSessionPerformanceToIssue(i, pack, role),
@@ -405,7 +430,7 @@ export function buildMorningSnapshot(
   const briefing = decision;
   const also = isHq
     ? null
-    : secondaryTeamLine(role, allWithWalk, decision, primary);
+    : secondaryTeamCue(role, allWithWalk, decision, primary);
 
   const leadImpactSentence =
     primary?.evidence.sessionPerformance?.impactSentence ??
@@ -431,7 +456,8 @@ export function buildMorningSnapshot(
     packets,
     principle: PRINCIPLE,
     controls: controls as MorningSnapshot['controls'],
-    secondaryTeamLine: also,
+    secondaryTeamLine: also?.line ?? null,
+    secondaryIssueId: also?.issueId ?? null,
     rolloutStatuses,
     sessionPerformance,
     leadImpactSentence,
