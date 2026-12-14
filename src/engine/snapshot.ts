@@ -5,14 +5,17 @@ import {
   detectReleaseReviews,
   detectStoreHealth,
   detectWeeklyWatches,
-  linkAndRankIssues,
   mergeStoreSignalWatches,
 } from './detect';
 import { buildHollisSdkControl, buildKpis, classifyRolloutOutcomes } from './kpis';
 import { buildWeekendSummary } from './monday';
 import { filterPackAsOf, loadDataPack } from './parse';
 import { formatPp, formatRatePct } from './rates';
-import type { IssueRecord, RolloutStatus } from './types';
+import {
+  annotateIssueStatus,
+  previousMorning,
+} from './statusLabels';
+import type { FilteredPack, IssueRecord, RolloutStatus } from './types';
 import {
   filterIssuesByCustomer,
   identityById,
@@ -320,6 +323,26 @@ function weekendOneLiner(
   return `Weekend positioning ${change} vs previous weekend.${adoption}`;
 }
 
+function collectRankedIssues(
+  pack: FilteredPack,
+  role: RoleId,
+  customerScope: string | null,
+  ownerBias: 'ops' | 'mobile' | 'hq',
+): IssueRecord[] {
+  const isHq = role === 'hollis_hq' || role === 'kaasberg_hq';
+  const storeIssues = scopeIssues(detectStoreHealth(pack), role, customerScope);
+  const releaseIssues = scopeIssues(detectReleaseReviews(pack), role, customerScope);
+  const { watches } = detectWeeklyWatches(pack);
+  const blueWatches = detectBlueDotWatches(pack);
+  const mergedWatches = mergeStoreSignalWatches(
+    filterIssuesByCustomer([...watches, ...blueWatches], customerScope),
+  );
+  const scopedWatches = isHq
+    ? mergedWatches.map(sanitizeIssueForHq)
+    : mergedWatches;
+  return assembleRankedIssues(storeIssues, releaseIssues, scopedWatches, ownerBias);
+}
+
 export function buildMorningSnapshot(
   dataDir: string,
   morning: string,
@@ -338,40 +361,28 @@ export function buildMorningSnapshot(
   const filtered = filterPackAsOf(raw, morning);
   const pack = scopePack(filtered, customerScope);
 
-  const storeIssues = detectStoreHealth(pack);
-  const releaseIssues = detectReleaseReviews(pack);
-  const { watches } = detectWeeklyWatches(pack);
-  const blueWatches = detectBlueDotWatches(pack);
+  const fullSorted = collectRankedIssues(pack, role, customerScope, identity.ownerBias);
+  const top = fullSorted.slice(0, 3);
 
-  const scopedStore = scopeIssues(storeIssues, role, customerScope);
-  const scopedRelease = scopeIssues(releaseIssues, role, customerScope);
-  // Merge raw watches first so HQ sanitize cannot null-out sibling measures.
-  const mergedWatches = mergeStoreSignalWatches(
-    filterIssuesByCustomer([...watches, ...blueWatches], customerScope),
-  );
-  const scopedWatches = isHq
-    ? mergedWatches.map(sanitizeIssueForHq)
-    : mergedWatches;
-
-  const { ranked } = linkAndRankIssues(
-    scopedStore,
-    scopedRelease,
-    scopedWatches,
+  const priorPack = scopePack(filterPackAsOf(raw, previousMorning(morning)), customerScope);
+  const priorIssues = collectRankedIssues(
+    priorPack,
+    role,
+    customerScope,
     identity.ownerBias,
   );
 
-  const fullSorted = assembleRankedIssues(
-    scopedStore,
-    scopedRelease,
-    scopedWatches,
-    identity.ownerBias,
+  const withWalk = annotateIssueStatus(
+    applyRoleWalkMetrics(top, role).map((i) =>
+      attachSessionPerformanceToIssue(i, pack, role),
+    ),
+    priorIssues,
   );
-
-  const withWalk = applyRoleWalkMetrics(ranked, role).map((i) =>
-    attachSessionPerformanceToIssue(i, pack, role),
-  );
-  const allWithWalk = applyRoleWalkMetrics(fullSorted, role).map((i) =>
-    attachSessionPerformanceToIssue(i, pack, role),
+  const allWithWalk = annotateIssueStatus(
+    applyRoleWalkMetrics(fullSorted, role).map((i) =>
+      attachSessionPerformanceToIssue(i, pack, role),
+    ),
+    priorIssues,
   );
   const sessionPerformance = buildSessionPerformancePanel(pack, role, customerScope);
 

@@ -456,6 +456,10 @@ button.linkish:hover {
   color: var(--danger);
   border-color: rgba(240, 113, 120, 0.45);
 }
+.badge.badge-context {
+  color: var(--ink-muted);
+  border-style: dashed;
+}
 
 .issue-card h3 {
   margin: 0 0 0.4rem;

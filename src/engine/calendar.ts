@@ -152,3 +152,44 @@ export function lastCompleteDay(morning: string, availableDates: string[]): stri
   const before = datesBefore(morning, availableDates);
   return before.length ? before[before.length - 1] : null;
 }
+
+/** Inclusive list of YYYY-MM-DD from start through end. */
+export function inclusiveDateRange(start: string, end: string): string[] {
+  if (start > end) return [];
+  const out: string[] = [];
+  let cur = start;
+  while (cur <= end) {
+    out.push(cur);
+    cur = addDays(cur, 1);
+  }
+  return out;
+}
+
+/** Seven complete local days ending on `end` (inclusive). */
+export function sevenDayWindowEnding(end: string): {
+  start: string;
+  end: string;
+  dates: string[];
+} {
+  const start = addDays(end, -(7 - 1));
+  return { start, end, dates: inclusiveDateRange(start, end) };
+}
+
+/**
+ * Complete weeks immediately before `currentStart` (non-overlapping).
+ * Prefers `preferredWeeks` (3); falls back to `minWeeks` (2) for early replay.
+ */
+export function baselineWeeksBefore(
+  currentStart: string,
+  preferredWeeks = 3,
+  minWeeks = 2,
+  earliestAvailable?: string | null,
+): { start: string; end: string; dates: string[]; weeks: number } | null {
+  const end = addDays(currentStart, -1);
+  for (let weeks = preferredWeeks; weeks >= minWeeks; weeks--) {
+    const start = addDays(end, -(weeks * 7 - 1));
+    if (earliestAvailable && start < earliestAvailable) continue;
+    return { start, end, dates: inclusiveDateRange(start, end), weeks };
+  }
+  return null;
+}

@@ -24,7 +24,12 @@ export function IssueCard({
   return (
     <article className={`issue-card ${primary ? '' : 'is-secondary'}`}>
       <div className="issue-card__meta">
-        <span className={`badge urgency-${issue.urgency}`}>{issue.urgency}</span>
+        <span className={`badge urgency-${issue.urgency}`}>
+          {issue.severityLabel ?? (issue.urgency === 'action' ? 'Act today' : 'Watch')}
+        </span>
+        {issue.contextLabel && (
+          <span className="badge badge-context">{issue.contextLabel}</span>
+        )}
         <span className={`badge owner-${issue.owner}`}>Owned by {issue.owner}</span>
         <span className="badge">{issue.customer}</span>
       </div>

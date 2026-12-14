@@ -17,6 +17,12 @@ export type IssueKind = 'store_health' | 'release_review' | 'weekly_watch';
 
 export type IssueUrgency = 'action' | 'watch';
 
+/** Display severity separate from urgency enum. */
+export type IssueSeverityLabel = 'Act today' | 'Watch' | 'Information';
+
+/** Replay-safe status relative to prior mornings. */
+export type IssueContextLabel = 'New today' | 'Ongoing' | 'Known' | 'Expected';
+
 export interface Store {
   customer: string;
   store_id: string;
@@ -196,6 +202,10 @@ export interface IssueRecord {
   alertKinds: AlertKind[];
   evidence: IssueEvidence;
   linkedIssueIds: string[];
+  /** Human severity badge — Act today / Watch / Information. */
+  severityLabel?: IssueSeverityLabel;
+  /** New today / Ongoing / Known / Expected from replay-available observations. */
+  contextLabel?: IssueContextLabel;
 }
 
 export interface KpiStoreRef {
@@ -328,6 +338,13 @@ export const DEFAULT_MORNING = '2026-12-07';
 export const MAP_THRESHOLD = 0.7;
 export const WEEKLY_WATCH_PP = 5;
 export const WEEKLY_WATCH_MIN_SESSIONS = 100;
+/** Seven complete local days vs prior weeks (pilot thresholds). */
+export const TREND_SEVEN_DAYS = 7;
+export const TREND_BASELINE_WEEKS = 3;
+export const TREND_BASELINE_WEEKS_MIN = 2;
+export const TREND_MIN_CURRENT_SESSIONS = 700;
+export const TREND_MIN_WEEKLY_AVG_SESSIONS = 700;
+export const TREND_DECLINE_PP = 5;
 export const RELEASE_WATCH_MIN = 30;
 export const RELEASE_REVIEW_MIN = 100;
 export const RELEASE_GAP_PP = 10;

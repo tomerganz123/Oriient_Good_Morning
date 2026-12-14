@@ -8,10 +8,12 @@ import {
 import { comparePositioning, poolSessions, sameWeekdayBaseline } from './compare';
 import {
   detectReleaseReviews,
+  detectStoreHealth,
   detectWeeklyWatches,
   type StoreWatchResult,
 } from './detect';
 import { formatPp, formatPpProse, formatRatePct, rate } from './rates';
+import { evaluateStoreSevenDayTrends, trendWindowsForPack } from './trend';
 import type {
   ControlComparison,
   FilteredPack,
@@ -24,6 +26,8 @@ import {
   RELEASE_GAP_PP,
   RELEASE_REVIEW_MIN,
   RELEASE_WATCH_MIN,
+  TREND_DECLINE_PP,
+  TREND_MIN_CURRENT_SESSIONS,
   WEEKLY_WATCH_MIN_SESSIONS,
 } from './types';
 
@@ -107,7 +111,7 @@ export function buildOpsKpis(
         id: 'map',
         label: 'Stores meeting map threshold',
         value: 'Data incomplete',
-        target: `All ≥ ${MAP_THRESHOLD}`,
+        target: `Minimum ${MAP_THRESHOLD.toFixed(2)}`,
         comparisonLabel: 'absolute threshold',
         methodology: 'Latest map health vs 0.70 dictionary threshold.',
         tone: 'neutral',
@@ -118,56 +122,104 @@ export function buildOpsKpis(
   const latestBi = pack.bi.filter((b) => b.date === lastDay);
   const meeting = latestBi.filter((b) => b.map_health_score >= MAP_THRESHOLD).length;
   const total = latestBi.length;
+  const failing = latestBi
+    .filter((b) => b.map_health_score < MAP_THRESHOLD)
+    .sort((a, b) => a.map_health_score - b.map_health_score);
 
   const eligible = storeWatches.filter((s) => s.eligible);
   const declining = eligible.filter((s) => s.meetsThreshold);
   const lowVol = storeWatches.filter((s) => s.lowVolume);
 
   const prior = sameWeekdayOneWeekEarlier(lastDay);
-  const label = `vs. ${formatShortDate(prior)}`;
+  const dailyLabel = `${formatMonthDay(lastDay)} vs ${formatMonthDay(prior)} (same weekday)`;
   const blue = detectBlueDotDeclines(pack);
   const blueEligible = blue.results.filter((r) => r.eligible);
   const blueDeclining = blue.decliningEligible;
+
+  const sevenDay = evaluateStoreSevenDayTrends(pack);
+  const sevenEligible = sevenDay.filter((s) => s.eligible);
+  const sevenDeclining = sevenEligible.filter((s) => s.meetsThreshold);
+  const sevenLow = sevenDay.filter((s) => s.lowVolume || s.exclusionReason);
+  const windows = trendWindowsForPack(pack);
+  const sevenLabel = windows
+    ? `${formatMonthDay(windows.current.start)}–${formatMonthDay(windows.current.end)} vs ${formatMonthDay(windows.baseline.start)}–${formatMonthDay(windows.baseline.end)} (seven days)`
+    : 'seven days vs prior weeks';
+
+  const mapTarget =
+    failing.length === 0
+      ? `Minimum ${MAP_THRESHOLD.toFixed(2)}. All maps meet the threshold.`
+      : `Minimum ${MAP_THRESHOLD.toFixed(2)}. ${failing
+          .map((f) => `${f.store_name} scored ${f.map_health_score.toFixed(2)}`)
+          .join('; ')}.`;
 
   return [
     {
       id: 'map_threshold',
       label: 'Stores meeting map threshold',
       value: `${meeting} of ${total}`,
-      target: `All ≥ ${MAP_THRESHOLD}`,
+      target: mapTarget,
       comparisonLabel: 'absolute threshold',
       methodology:
-        'Count of stores whose latest complete-day map_health_score is at or above 0.70.',
+        'Latest complete store-local day map_health_score vs the 0.70 dictionary threshold. A seven-day average never delays a breached map or overdue recheck.',
       tone: meeting === total ? 'ok' : 'action',
+      storeList: latestBi.map((b) => ({
+        storeId: b.store_id,
+        storeName: b.store_name,
+        customer: b.customer,
+        detail:
+          b.map_health_score >= MAP_THRESHOLD
+            ? `Meets threshold (${b.map_health_score.toFixed(2)})`
+            : `Below threshold (${b.map_health_score.toFixed(2)})`,
+      })),
     },
     {
       id: 'weekly_decline',
-      label: 'Stores with ≥5% positioning decline',
+      label: `Stores with ≥${TREND_DECLINE_PP} pp same-weekday decline`,
       value: `${declining.length} of ${eligible.length}`,
-      target: 'Aim for zero among eligible',
-      comparisonLabel: label,
-      methodology: `Same weekday one week earlier; ≥${WEEKLY_WATCH_MIN_SESSIONS} sessions each day. Low-volume stores kept in roster separately.`,
+      target: 'Same-weekday diagnostic — separate from seven-day trends',
+      comparisonLabel: dailyLabel,
+      methodology: `Same weekday one week earlier; ≥${WEEKLY_WATCH_MIN_SESSIONS} sessions each day. Reserve “weekly” for seven full days. Low-volume stores listed separately.`,
       tone: declining.length ? 'watch' : 'ok',
-      detail: lowVol.length ? `${lowVol.length} low-volume` : undefined,
-      storeList: declining.map((s) => ({
-        storeId: s.storeId,
-        storeName: s.storeName,
-        customer: s.customer,
-        detail: `${formatPpProse(s.deltaPp)} ${s.comparisonLabel}`,
-      })),
+      detail: [
+        lowVol.length ? `${lowVol.length} low-volume on daily view` : null,
+        `Seven-day all-app: ${sevenDeclining.length} of ${sevenEligible.length} (≥${TREND_MIN_CURRENT_SESSIONS} sessions)`,
+        sevenLow.length ? `${sevenLow.length} excluded from seven-day` : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      storeList: [
+        ...declining.map((s) => ({
+          storeId: s.storeId,
+          storeName: s.storeName,
+          customer: s.customer,
+          detail: `Same weekday: ${formatPpProse(s.deltaPp)} ${s.comparisonLabel}`,
+        })),
+        ...sevenDeclining.map((s) => ({
+          storeId: `7d-${s.storeId}`,
+          storeName: s.storeName,
+          customer: s.customer,
+          detail: `Seven days: ${s.detail}`,
+        })),
+        ...sevenLow.map((s) => ({
+          storeId: `ex-${s.storeId}`,
+          storeName: s.storeName,
+          customer: s.customer,
+          detail: `Excluded from seven-day: ${s.exclusionReason ?? 'low sample'}`,
+        })),
+      ],
     },
     {
       id: 'blue_dot_decline',
       label: 'Stores with declining blue-dot availability',
       value: `${blueDeclining.length} of ${blueEligible.length}`,
       target: 'Aim for zero among eligible',
-      comparisonLabel: label,
+      comparisonLabel: dailyLabel,
       methodology:
-        'Store-day blue_dot_availability_p50 vs the same weekday last week. ≥5% decline with ≥100 sessions each day. Missing or low-volume days are separate. Overdue map rechecks stay on the lead store action.',
+        'Store-day blue_dot_availability_p50 vs the same weekday last week. ≥5 pp decline with ≥100 sessions each day. Do not pool medians into a session-level weekly rate.',
       tone: blueDeclining.length ? 'watch' : 'ok',
       detail: blue.lowVolume.length
         ? `${blue.lowVolume.length} low-volume / pilot`
-        : undefined,
+        : sevenLabel,
       storeList: blueDeclining.map((s) => ({
         storeId: s.storeId,
         storeName: s.storeName,
@@ -252,13 +304,20 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
   const reviewActions = statuses.filter((s) => s.outcome === 'review');
   const insufficient = statuses.filter((s) => s.outcome === 'insufficient_evidence');
   const clear = statuses.filter((s) => s.outcome === 'no_material_decline');
+  const watches = statuses.filter((s) => s.outcome === 'watch');
 
+  // Extremes over every comparable rollout issue in scope (including below alert).
   let worstGap: number | null = null;
+  let worstGapLabel = '';
   let worstSensor: number | null = null;
+  let worstSensorLabel = '';
   for (const r of releases) {
     const gap = r.evidence.counts.gap_pp;
-    if (typeof gap === 'number') {
-      if (worstGap === null || gap < worstGap) worstGap = gap;
+    if (typeof gap === 'number' && Number.isFinite(gap)) {
+      if (worstGap === null || gap < worstGap) {
+        worstGap = gap;
+        worstGapLabel = `${r.platform ?? 'platform'} · ${r.appName ?? 'app'}`;
+      }
     }
     const sn = r.evidence.counts.sensor_new;
     const so = r.evidence.counts.sensor_old;
@@ -273,47 +332,88 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
       os > 0
     ) {
       const rise = (sn / ns - so / os) * 100;
-      if (worstSensor === null || rise > worstSensor) worstSensor = rise;
+      if (worstSensor === null || rise > worstSensor) {
+        worstSensor = rise;
+        worstSensorLabel = `${r.platform ?? 'platform'} · ${r.appName ?? 'app'}`;
+      }
     }
   }
 
-  const watches = statuses.filter((s) => s.outcome === 'watch');
-  const detailParts = [
+  // Also consider Hollis control-style clean comparisons when no alerted release carries a gap.
+  const control = buildHollisSdkControl(pack);
+
+  const rolloutValue =
+    denom === 0 ? 'No prior build' : `${reviewActions.length} of ${denom}`;
+
+  const rolloutDetail = [
+    `${denom} monitored`,
+    reviewActions.length
+      ? reviewActions.map((s) => `${s.appName} on ${s.platform}`).join('; ')
+      : null,
     clear.length
-      ? `${clear.length} ${clear.length === 1 ? 'no material decline' : 'no material decline'}`
+      ? `${clear.length} with no material decline`
       : null,
     watches.length ? `${watches.length} watch` : null,
-    insufficient.length ? `${insufficient.length} insufficient evidence` : null,
-  ].filter(Boolean);
+    insufficient.length ? `${insufficient.length} waiting for more sessions` : null,
+  ]
+    .filter(Boolean)
+    .join('. ');
+
+  const lossValue =
+    worstGap === null
+      ? clear.length || control
+        ? 'No decline'
+        : insufficient.length
+          ? 'Waiting for more sessions'
+          : 'No prior build'
+      : worstGap >= 0
+        ? 'No decline'
+        : formatPp(worstGap);
+
+  const sensorValue =
+    worstSensor === null
+      ? clear.length || control
+        ? 'No decline'
+        : 'Waiting for more sessions'
+      : worstSensor <= 0
+        ? 'No decline'
+        : formatPp(worstSensor, 1);
 
   return [
     {
       id: 'rollout_regressions',
       label: 'Rollouts needing review',
-      value: `${reviewActions.length} of ${denom}`,
-      target: 'Zero regressions',
+      value: rolloutValue,
+      target:
+        reviewActions.length === 0 && denom > 0
+          ? denom === 2
+            ? 'No rollout needs review. Both shopper platforms checked.'
+            : `No rollout needs review. ${clear.length} have no material decline.`
+          : 'Hold expansion when review thresholds are met',
       comparisonLabel: 'vs. previous app version',
       methodology:
-        'Each observed shopper/Go platform rollout is classified as review, watch, no material decline, or insufficient evidence. Eligibility is separate from severity — a clean comparison is not “pending”.',
+        'Each observed shopper/Go platform rollout is classified as review, watch, no material decline, or insufficient evidence. Eligibility is separate from severity.',
       tone: reviewActions.length ? 'action' : 'ok',
-      detail: detailParts.length ? detailParts.join(' · ') : undefined,
+      detail: rolloutDetail,
     },
     {
       id: 'largest_loss',
       label: 'Largest positioning loss vs prior build',
-      value: worstGap !== null ? formatPp(worstGap) : 'n/a',
-      target: 'Aim for parity; investigate ≥10% with confirmation',
+      value: lossValue,
+      target: worstGapLabel || 'Aim for parity; investigate ≤ −10 pp with confirmation',
       comparisonLabel: 'vs. previous app version',
-      methodology: 'Pooled positioning rate gap for concurrent version pairs in the rollout window.',
+      methodology:
+        'Select the most negative pooled positioning gap across comparable rollouts in scope before rounding — including builds below the alert threshold.',
       tone: worstGap !== null && worstGap <= -10 ? 'action' : 'ok',
     },
     {
       id: 'sensor_rise',
       label: 'Largest sensor restart error increase',
-      value: worstSensor !== null ? formatPp(worstSensor, 1) : 'n/a',
-      target: 'Aim for no increase; +3% corroborates',
+      value: sensorValue,
+      target: worstSensorLabel || 'Aim for no increase; +3 pp corroborates',
       comparisonLabel: 'vs. previous app version',
-      methodology: 'SENSORS_FAILED_TO_RESTART count / sessions, new vs prior concurrent build.',
+      methodology:
+        'SENSORS_FAILED_TO_RESTART rate gap, new vs prior concurrent build. Extreme selected before rounding.',
       tone: worstSensor !== null && worstSensor >= 3 ? 'action' : 'ok',
     },
   ];
@@ -354,11 +454,34 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
   );
   const assocCmp = comparePositioning(assocCur, assocBase, label);
 
-  const { storeResults } = detectWeeklyWatches(pack);
-  const custStores = storeResults.filter((s) => s.customer === customer);
-  const eligible = custStores.filter((s) => s.eligible);
-  const declining = eligible.filter((s) => s.meetsThreshold);
-  const lowVol = custStores.filter((s) => s.lowVolume);
+  const releases = detectReleaseReviews(pack).filter((r) => r.customer === customer);
+  const maps = detectStoreHealth(pack).filter((i) => i.customer === customer);
+  const confirmingIds = new Set<string>();
+  const insufficientIds = new Set<string>();
+  for (const r of releases) {
+    for (const s of r.evidence.attachedStores ?? []) {
+      if (s.status === 'confirming') confirmingIds.add(s.storeId);
+      if (s.status === 'insufficient_sample') insufficientIds.add(s.storeId);
+    }
+  }
+  for (const m of maps) {
+    if (m.storeId) confirmingIds.add(m.storeId);
+  }
+  const affected = confirmingIds.size;
+  const thin = [...insufficientIds].filter((id) => !confirmingIds.has(id)).length;
+  const affectedValue =
+    affected === 0 && thin === 0
+      ? 'No stores affected by an active issue'
+      : thin > 0
+        ? `${affected} store${affected === 1 ? '' : 's'} show the active issue. ${thin} more ${thin === 1 ? 'has' : 'have'} too little data.`
+        : `${affected} store${affected === 1 ? '' : 's'} show the active issue.`;
+
+  const sevenDay = evaluateStoreSevenDayTrends(pack).filter((s) => s.customer === customer);
+  const sevenEligible = sevenDay.filter((s) => s.eligible);
+  const sevenDeclining = sevenEligible.filter((s) => s.meetsThreshold);
+  const daily = detectWeeklyWatches(pack).storeResults.filter((s) => s.customer === customer);
+  const dailyEligible = daily.filter((s) => s.eligible);
+  const dailyDeclining = dailyEligible.filter((s) => s.meetsThreshold);
 
   return [
     {
@@ -384,13 +507,36 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
     },
     {
       id: 'material_declines',
-      label: 'Stores with material declines',
-      value: `${declining.length} of ${eligible.length} eligible`,
-      target: 'Aim for zero',
+      label: 'Stores affected by an active issue',
+      value: affectedValue,
+      target: `Daily same-weekday declines ${dailyDeclining.length} of ${dailyEligible.length}; seven-day ${sevenDeclining.length} of ${sevenEligible.length}`,
       comparisonLabel: label,
-      methodology: `≥5% positioning drop with ≥${WEEKLY_WATCH_MIN_SESSIONS} sessions. Low-volume / pilot stores listed separately.`,
-      tone: declining.length ? 'watch' : 'ok',
-      detail: lowVol.length ? `${lowVol.length} low-volume / pilot` : undefined,
+      methodology:
+        'Union of corroborating store IDs on active release reviews plus directly affected map issues. Daily and seven-day declines stay labelled separately and are not separate incidents.',
+      tone: affected ? 'watch' : 'ok',
+      detail:
+        thin > 0
+          ? `${thin} additional store${thin === 1 ? '' : 's'} lack enough sessions to corroborate`
+          : undefined,
+      storeList: [
+        ...releases.flatMap((r) =>
+          (r.evidence.attachedStores ?? []).map((s) => ({
+            storeId: `${r.id}-${s.storeId}`,
+            storeName: s.storeName,
+            customer: r.customer,
+            detail:
+              s.status === 'confirming'
+                ? `Confirms ${r.appName ?? 'release'} (${s.oldPositioned}/${s.oldSessions} → ${s.newPositioned}/${s.newSessions}, ${s.gapPp !== null ? formatPp(s.gapPp) : 'n/a'})`
+                : s.reason ?? s.status,
+          })),
+        ),
+        ...maps.map((m) => ({
+          storeId: m.storeId ?? m.id,
+          storeName: m.storeName ?? 'Store',
+          customer: m.customer,
+          detail: 'Map health action',
+        })),
+      ],
     },
   ];
 }
