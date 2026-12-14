@@ -50,7 +50,7 @@ function SessionPerfChart({ block }: { block: SessionPerformanceBlock }) {
   return (
     <div className="sp-chart">
       <div className="sp-chart__plot" role="img" aria-label="14-day total and positioned sessions">
-        {block.trend.map((p, idx) => {
+        {block.trend.map((p) => {
           const tH = p.total == null ? 0 : (p.total / max) * 100;
           const pH = p.positioned == null ? 0 : (p.positioned / max) * 100;
           const active = selected === p.date;
@@ -75,10 +75,12 @@ function SessionPerfChart({ block }: { block: SessionPerformanceBlock }) {
                   </>
                 )}
               </span>
-              {hasEvent && <span className="sp-chart__mark" title="Scoped event" />}
-              <span className="sp-chart__date">
-                {idx % 2 === 0 || p.date === block.compare.currentDate ? p.date.slice(5) : ''}
-              </span>
+              <span
+                className={`sp-chart__mark ${hasEvent ? '' : 'is-empty'}`}
+                title={hasEvent ? 'Scoped event' : undefined}
+                aria-hidden={!hasEvent}
+              />
+              <span className="sp-chart__date">{p.date.slice(5)}</span>
             </button>
           );
         })}

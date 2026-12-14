@@ -87,24 +87,6 @@ export function Dashboard({
         {snapshot.leadImpactSentence && (
           <p className="briefing sp-impact">{snapshot.leadImpactSentence}</p>
         )}
-        {primary && (
-          <div className="issue-actions decision-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setEvidenceIssue(primary)}
-            >
-              Review evidence
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setHandoffIssue(primary)}
-            >
-              Prepare handoff
-            </button>
-          </div>
-        )}
         {snapshot.secondaryTeamLine && (
           <p className="freshness" style={{ marginTop: '0.5rem' }}>
             {snapshot.secondaryTeamLine}
@@ -191,7 +173,6 @@ export function Dashboard({
           issue={primary}
           draft={snapshot.drafts[primary.id]}
           primary
-          hideDuplicateActions
           onEvidence={() => setEvidenceIssue(primary)}
           onHandoff={() => setHandoffIssue(primary)}
         />

@@ -57,8 +57,7 @@ export function HandoffModal({
           </button>
         </div>
         <p className="freshness">
-          Edit before sharing. This does not create a ticket
-          {!isHq && draft.unusualLabel ? ` · Change looks ${draft.unusualLabel}` : ''}.
+          AI-drafted from the data below. Edit before sending. Doesn't create a ticket.
         </p>
         <textarea
           ref={areaRef}

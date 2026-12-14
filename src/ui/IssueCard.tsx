@@ -51,7 +51,7 @@ export function IssueCard({
             Review evidence
           </button>
           <button type="button" className="btn btn-secondary" onClick={onHandoff}>
-            Prepare handoff
+            Draft message
           </button>
         </div>
       )}

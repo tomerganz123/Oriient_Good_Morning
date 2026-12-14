@@ -232,10 +232,6 @@ button {
   max-width: 40rem;
 }
 
-.decision-actions {
-  margin-top: 0.15rem;
-}
-
 .weekend-disclosure {
   margin-bottom: 1rem;
   padding: 0.55rem 0.75rem;
@@ -553,7 +549,7 @@ button {
   top: 0;
   right: 0;
   height: 100%;
-  width: min(440px, 100%);
+  width: min(540px, 100%);
   background: var(--panel-bg);
   border-left: 1px solid var(--line);
   z-index: 21;
@@ -747,25 +743,28 @@ button {
   display: grid;
   grid-template-columns: repeat(14, minmax(0, 1fr));
   gap: 0.2rem;
-  align-items: end;
+  align-items: stretch;
   min-height: 7.5rem;
   padding: 0.35rem 0;
 }
 
 .sp-chart__col {
-  display: grid;
-  grid-template-rows: 1fr auto auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 0.15rem;
-  align-items: end;
   min-height: 7rem;
   border: 0;
   background: transparent;
   color: var(--muted);
   padding: 0;
+  min-width: 0;
 }
 
 .sp-chart__bars {
   position: relative;
+  flex: 0 0 5.5rem;
+  width: 100%;
   height: 5.5rem;
   display: flex;
   align-items: flex-end;
@@ -779,6 +778,7 @@ button {
   max-width: 0.55rem;
   border-radius: 3px 3px 0 0;
   min-height: 2px;
+  align-self: flex-end;
 }
 
 .sp-chart__bar--total {
@@ -799,16 +799,23 @@ button {
 }
 
 .sp-chart__mark {
+  flex: 0 0 0.35rem;
   width: 0.35rem;
   height: 0.35rem;
   border-radius: 50%;
   background: var(--warm);
-  margin: 0 auto;
+}
+
+.sp-chart__mark.is-empty {
+  visibility: hidden;
 }
 
 .sp-chart__date {
+  flex: 0 0 1.1em;
   font-size: 0.62rem;
+  line-height: 1.1;
   text-align: center;
+  white-space: nowrap;
 }
 
 .sp-chart__legend {
