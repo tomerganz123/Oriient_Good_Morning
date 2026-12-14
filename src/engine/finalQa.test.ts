@@ -13,7 +13,7 @@ describe('Final QA regressions', () => {
     const ops = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'ops');
     const detail = ops.kpis.find((k) => k.id === 'blue_dot_decline')?.storeList?.[0]?.detail ?? '';
     expect(detail).toMatch(/86\.5% → 75\.9%/);
-    expect(detail).toMatch(/−10\.6%/);
+    expect(detail).toMatch(/−10\.6 pp|down 10\.6 pp/);
     expect(detail).not.toMatch(/75\.9% → 86\.5%/);
     expect(ops.kpis.find((k) => k.id === 'blue_dot_decline')?.value).toBe('1 of 9');
     expect(ops.kpis.find((k) => k.id === 'weekly_decline')?.value).toBe('3 of 9');

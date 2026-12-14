@@ -252,9 +252,9 @@ export function classifySessionPerfSeverity(
 
   if (rateEligible && ratePp !== null) {
     if (ratePp <= -SP_RATE_INVESTIGATE_PP) {
-      raise(2, `Success down ${Math.abs(ratePp).toFixed(1)}% (investigate)`);
+      raise(2, `Success down ${Math.abs(ratePp).toFixed(1)} pp (investigate)`);
     } else if (ratePp <= -SP_RATE_WATCH_PP) {
-      raise(1, `Success down ${Math.abs(ratePp).toFixed(1)}% (watch)`);
+      raise(1, `Success down ${Math.abs(ratePp).toFixed(1)} pp (watch)`);
     }
   } else if (volumeDropForReportingCheck) {
     raise(1, 'Volume fell below 100 — rate alert suppressed; check reporting.');
@@ -420,7 +420,7 @@ export function formatPctDelta(pct: number | null | undefined): string {
 export function formatPpDelta(pp: number | null | undefined): string {
   if (pp === null || pp === undefined || !Number.isFinite(pp)) return 'Insufficient data';
   const sign = pp > 0 ? '+' : pp < 0 ? '−' : '';
-  return `${sign}${Math.abs(pp).toFixed(1)}%`;
+  return `${sign}${Math.abs(pp).toFixed(1)} pp`;
 }
 
 export function formatSuccessRate(rate: number | null | undefined): string {
@@ -594,7 +594,7 @@ export function buildSessionPerformancePanel(
   customerScope: string | null,
 ): SessionPerformancePanel {
   const methodology =
-    'Session performance compares the last complete local day with the same weekday one week earlier in the selected scope. Totals are summed from sessions_daily before rates. Pilot thresholds: volume −15%/−30%, success −5%/−10%. Low-volume baselines stay visible without a volume alert.';
+    'Session performance compares the last complete local day with the same weekday one week earlier in the selected scope. Totals are summed from sessions_daily before rates. Pilot thresholds: volume −15%/−30%, success −5/−10 pp. Low-volume baselines stay visible without a volume alert.';
 
   const items: SessionPerfListItem[] = [];
 

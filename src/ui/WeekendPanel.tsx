@@ -3,7 +3,7 @@ import type { WeekendSummary } from './types';
 function fmtPp(pp: number | null | undefined): string {
   if (pp === null || pp === undefined) return 'n/a';
   const sign = pp > 0 ? '+' : '';
-  return `${sign}${pp.toFixed(1)}%`;
+  return `${sign}${pp.toFixed(1)} pp`;
 }
 
 export function WeekendPanel({ weekend }: { weekend: WeekendSummary }) {

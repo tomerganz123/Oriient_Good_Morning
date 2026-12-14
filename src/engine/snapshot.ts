@@ -242,7 +242,7 @@ function decisionLineFor(
     if (lead.urgency === 'watch') {
       return `Watch ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel}. Positioning ${typeof gap === 'number' && Number.isFinite(gap) ? formatPp(gap) : 'Insufficient data'} versus ${versus} with a still-building sample. Keep the counts visible before treating this as a confirmed review.`;
     }
-    return `Review ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel} before the next rollout step. Positioning fell ${typeof gap === 'number' && Number.isFinite(gap) ? Math.abs(gap).toFixed(1) : 'n/a'}% versus ${versus}${sensorRise !== null && Number.isFinite(sensorRise) ? `, and sensor restart errors rose ${sensorRise.toFixed(1)}%` : ''}. Test pause and resume on both builds.`;
+    return `Review ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel} before the next rollout step. Positioning fell ${typeof gap === 'number' && Number.isFinite(gap) ? Math.abs(gap).toFixed(1) : 'n/a'} percentage points versus ${versus}${sensorRise !== null && Number.isFinite(sensorRise) ? `, and sensor restart errors rose ${sensorRise.toFixed(1)} points` : ''}. Test pause and resume on both builds.`;
   }
   if (role === 'kaasberg_hq' || role === 'hollis_hq') {
     return lead.summary;
@@ -281,7 +281,7 @@ function weekendOneLiner(
   if (!weekend) return null;
   const pp = weekend.weekendVsPrev?.deltaPp;
   const change =
-    pp === null || pp === undefined ? 'n/a' : `${pp > 0 ? '+' : ''}${pp.toFixed(1)}%`;
+    pp === null || pp === undefined ? 'n/a' : `${pp > 0 ? '+' : ''}${pp.toFixed(1)} pp`;
   if (role === 'hollis_hq' || role === 'kaasberg_hq') {
     return `Weekend positioning ${change} vs previous weekend.`;
   }
