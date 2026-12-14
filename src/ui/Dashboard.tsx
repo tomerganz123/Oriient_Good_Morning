@@ -82,7 +82,6 @@ export function Dashboard({
             </div>
           </div>
         )}
-        <h1 className="brand brand-compact">Good Morning</h1>
         <p className="briefing decision">{snapshot.decisionLine}</p>
         {snapshot.leadImpactSentence && (
           <p className="briefing sp-impact">{snapshot.leadImpactSentence}</p>

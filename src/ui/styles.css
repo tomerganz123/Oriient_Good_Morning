@@ -167,6 +167,18 @@ button {
   color: var(--muted);
 }
 
+.demo-bar__brand {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(1.25rem, 2.4vw, 1.55rem);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  line-height: 1.15;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
 .demo-bar__choices {
   display: flex;
   flex-wrap: wrap;

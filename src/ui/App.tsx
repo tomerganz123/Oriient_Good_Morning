@@ -144,7 +144,7 @@ export function App() {
     <div className="app-shell">
       <ThemeToggle theme={theme} onToggle={onThemeToggle} className="theme-toggle-float" />
       <div className="demo-bar">
-        <span className="demo-bar__label">Tomer Ganz Assignment</span>
+        <h1 className="demo-bar__brand">Good Morning</h1>
         <div className="demo-bar__right">
           <div className="demo-bar__choices">
             {(Object.keys(ROLE_LABELS) as RoleId[]).map((id) => (
