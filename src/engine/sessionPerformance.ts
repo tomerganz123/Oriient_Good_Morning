@@ -594,7 +594,7 @@ export function buildSessionPerformancePanel(
   customerScope: string | null,
 ): SessionPerformancePanel {
   const methodology =
-    'Session performance compares the last complete local day with the same weekday one week earlier in the selected scope. Totals are summed from sessions_daily before rates. Pilot thresholds: volume −15%/−30%, success −5/−10 pp. Low-volume baselines stay visible without a volume alert.';
+    'Headline totals compare one complete local day with the same weekday one week earlier (for example Dec 6 vs Nov 29) — not a seven-day average. The chart below shows the last 14 daily totals for context only; it is not the baseline. Totals are summed from sessions_daily before rates. Pilot thresholds: volume −15%/−30%, success −5/−10 pp. Low-volume baselines stay visible without a volume alert.';
 
   const items: SessionPerfListItem[] = [];
 

@@ -1,4 +1,4 @@
-import { formatComparedDays, sameWeekdayOneWeekEarlier } from './calendar';
+import { formatIsoRange, formatMonthDay } from './calendar';
 import {
   assembleRankedIssues,
   detectBlueDotWatches,
@@ -10,7 +10,7 @@ import {
 import { buildHollisSdkControl, buildKpis, classifyRolloutOutcomes } from './kpis';
 import { buildWeekendSummary } from './monday';
 import { filterPackAsOf, loadDataPack } from './parse';
-import { formatPp, formatRatePct } from './rates';
+import { formatMapScore, formatPp, formatRatePct } from './rates';
 import {
   annotateIssueStatus,
   previousMorning,
@@ -112,12 +112,40 @@ function applyRoleWalkMetrics(
   });
 }
 
-function recheckStatusPhrase(status: unknown, due: unknown): string | null {
-  if (typeof due !== 'string' || !due) return null;
-  if (status === 'overdue') return `The ${due} map check is overdue`;
-  if (status === 'due_today') return `The ${due} map check is due today`;
-  if (status === 'planned') return `The ${due} map check is scheduled`;
-  return `The ${due} map check status is ${String(status)}`;
+function newBuildShareLine(
+  pack: FilteredPack,
+  lead: IssueRecord,
+): string | null {
+  const newVer = lead.evidence.counts.new_version;
+  const windowStart = lead.evidence.counts.window_start;
+  const lastDay = pack.lastCompleteDay;
+  if (
+    typeof newVer !== 'string' ||
+    typeof windowStart !== 'string' ||
+    !lastDay ||
+    !lead.bundleId ||
+    !lead.platform
+  ) {
+    return null;
+  }
+  const dayShare = (day: string) => {
+    const rows = pack.sessions.filter(
+      (r) =>
+        r.date === day &&
+        r.customer === lead.customer &&
+        r.bundle_id === lead.bundleId &&
+        r.platform === lead.platform,
+    );
+    const total = rows.reduce((a, r) => a + r.sessions, 0);
+    const neu = rows
+      .filter((r) => r.app_version === newVer)
+      .reduce((a, r) => a + r.sessions, 0);
+    return total > 0 ? { neu, total, pct: (neu / total) * 100 } : null;
+  };
+  const end = dayShare(lastDay);
+  const start = dayShare(windowStart);
+  if (!end || !start) return null;
+  return `The new build accounted for ${end.pct.toFixed(1)}% of ${lead.platform} sessions on ${formatMonthDay(lastDay)} (${end.neu}/${end.total}), up from ${start.pct.toFixed(1)}% on ${formatMonthDay(windowStart)} (${start.neu}/${start.total}).`;
 }
 
 function decisionLineFor(
@@ -128,6 +156,7 @@ function decisionLineFor(
     allIssues: IssueRecord[];
     customerScope: string | null;
     lastCompleteDay: string | null;
+    adoptionShareLine?: string | null;
   },
 ): string {
   const ownedAction = opts.allIssues.find(
@@ -197,44 +226,30 @@ function decisionLineFor(
   }
 
   if (role === 'ops' && lead.kind === 'store_health') {
-    const pos = formatRatePct(
-      typeof lead.evidence.counts.positioned === 'number' &&
-        typeof lead.evidence.counts.sessions === 'number' &&
-        lead.evidence.counts.sessions > 0
-        ? lead.evidence.counts.positioned / lead.evidence.counts.sessions
+    const map = formatMapScore(
+      typeof lead.evidence.counts.map_health === 'number'
+        ? lead.evidence.counts.map_health
         : null,
     );
-    const prior = formatRatePct(
-      typeof lead.evidence.counts.prior_positioned === 'number' &&
-        typeof lead.evidence.counts.prior_sessions === 'number' &&
-        lead.evidence.counts.prior_sessions > 0
-        ? lead.evidence.counts.prior_positioned /
-          lead.evidence.counts.prior_sessions
-        : null,
-    );
-    const currentDay =
-      typeof lead.evidence.counts.current_date === 'string'
-        ? lead.evidence.counts.current_date
-        : opts.lastCompleteDay;
-    const baselineDay =
-      typeof lead.evidence.counts.baseline_date === 'string'
-        ? lead.evidence.counts.baseline_date
-        : currentDay
-          ? sameWeekdayOneWeekEarlier(currentDay)
-          : null;
-    const when =
-      currentDay && baselineDay
-        ? formatComparedDays(currentDay, baselineDay)
-        : 'versus the same weekday a week earlier';
-    const recheck = recheckStatusPhrase(
-      lead.evidence.counts.recheck_status,
-      lead.evidence.counts.recheck_due,
-    );
-    const mode = lead.evidence.counts.renovation_mode;
-    const modeBit =
-      mode === 'on' || mode === 'off' ? ` and renovation mode is ${mode}` : '';
-    const dueBit = recheck ? `${recheck}${modeBit}.` : modeBit ? `Renovation mode is ${mode}.` : '';
-    return `Recheck ${lead.storeName} today. Positioning moved from ${prior} to ${pos} ${when}. ${dueBit}`.trim();
+    const due = lead.evidence.counts.recheck_due;
+    const status = lead.evidence.counts.recheck_status;
+    let overdueBit = '';
+    if (status === 'overdue' && typeof due === 'string' && opts.lastCompleteDay) {
+      const dueTime = new Date(due + 'T12:00:00').getTime();
+      const lastTime = new Date(opts.lastCompleteDay + 'T12:00:00').getTime();
+      const daysLate = Math.max(0, Math.round((lastTime - dueTime) / 86400000));
+      overdueBit =
+        daysLate > 0
+          ? `The ${formatMonthDay(due)} check is ${daysLate} day${daysLate === 1 ? '' : 's'} overdue.`
+          : `The ${formatMonthDay(due)} check is overdue.`;
+    } else if (status === 'due_today' && typeof due === 'string') {
+      overdueBit = `The ${formatMonthDay(due)} check is due today.`;
+    } else if (status === 'planned' && typeof due === 'string') {
+      overdueBit = `The map check is scheduled for ${formatMonthDay(due)}.`;
+    }
+    return `Recheck the ${lead.storeName} map today. Map health is ${map} against a 0.70 minimum. ${overdueBit} Confirm the layout and renovation setting with the store.`
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   if (role === 'ops' && lead.kind === 'weekly_watch') {
@@ -242,21 +257,21 @@ function decisionLineFor(
   }
 
   if (role === 'mobile' && lead.kind === 'release_review') {
-    const gap = lead.evidence.counts.gap_pp;
-    const sn = lead.evidence.counts.sensor_new;
-    const so = lead.evidence.counts.sensor_old;
-    const ns = lead.evidence.counts.new_sessions;
-    const os = lead.evidence.counts.old_sessions;
     const newVer = lead.evidence.counts.new_version;
     const priorVer = lead.evidence.counts.prior_version;
-    const sensorRise =
-      typeof sn === 'number' &&
-      typeof so === 'number' &&
-      typeof ns === 'number' &&
-      typeof os === 'number' &&
-      ns > 0 &&
-      os > 0
-        ? (sn / ns - so / os) * 100
+    const windowStart = lead.evidence.counts.window_start;
+    const windowEnd = lead.evidence.counts.window_end;
+    const cur =
+      typeof lead.evidence.counts.new_positioned === 'number' &&
+      typeof lead.evidence.counts.new_sessions === 'number' &&
+      lead.evidence.counts.new_sessions > 0
+        ? lead.evidence.counts.new_positioned / lead.evidence.counts.new_sessions
+        : null;
+    const base =
+      typeof lead.evidence.counts.old_positioned === 'number' &&
+      typeof lead.evidence.counts.old_sessions === 'number' &&
+      lead.evidence.counts.old_sessions > 0
+        ? lead.evidence.counts.old_positioned / lead.evidence.counts.old_sessions
         : null;
     const verLabel =
       typeof newVer === 'string' && newVer.length > 0 ? ` ${newVer}` : '';
@@ -264,10 +279,15 @@ function decisionLineFor(
       typeof priorVer === 'string' && priorVer.length > 0
         ? priorVer
         : 'the prior build';
+    const windowBit =
+      typeof windowStart === 'string' && typeof windowEnd === 'string'
+        ? ` on ${formatIsoRange(windowStart, windowEnd)}`
+        : '';
     if (lead.urgency === 'watch') {
-      return `Watch ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel}. Positioning ${typeof gap === 'number' && Number.isFinite(gap) ? formatPp(gap) : 'Insufficient data'} versus ${versus} with a still-building sample. Keep the counts visible before treating this as a confirmed review.`;
+      return `Watch ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel}. Positioning ${formatRatePct(cur)} versus ${formatRatePct(base)} on ${versus} with a still-building sample. Keep the counts visible before treating this as a confirmed review.`;
     }
-    return `Review ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel} before the next rollout step. Positioning fell ${typeof gap === 'number' && Number.isFinite(gap) ? Math.abs(gap).toFixed(1) : 'n/a'} percentage points versus ${versus}${sensorRise !== null && Number.isFinite(sensorRise) ? `, and sensor restart errors rose ${sensorRise.toFixed(1)} points` : ''}. Test pause and resume on both builds.`;
+    const shareBit = opts.adoptionShareLine ? ` ${opts.adoptionShareLine}` : '';
+    return `Recommend pausing expansion of ${lead.appName ?? 'app'} ${lead.platform ?? 'Android'}${verLabel}. Positioning fell from ${formatRatePct(base)} to ${formatRatePct(cur)} versus ${versus}${windowBit}.${shareBit} Test pause and resume on both builds.`;
   }
   if (role === 'kaasberg_hq' || role === 'hollis_hq') {
     return lead.summary;
@@ -432,23 +452,32 @@ export function buildMorningSnapshot(
   const rolloutStatuses = role === 'mobile' ? classifyRolloutOutcomes(pack) : [];
 
   const primary = withWalk[0];
+  const adoptionShareLine =
+    role === 'mobile' && primary?.kind === 'release_review'
+      ? newBuildShareLine(pack, primary)
+      : null;
   const decision = decisionLineFor(role, primary, {
     rolloutStatuses,
     allIssues: allWithWalk,
     customerScope,
     lastCompleteDay: pack.lastCompleteDay,
+    adoptionShareLine,
   });
   const briefing = decision;
   const also = isHq
     ? null
     : secondaryTeamCue(role, allWithWalk, decision, primary);
 
+  // Daily all-version impact stays under evidence / disclosure — not the release decision line.
   const leadImpactSentence =
-    primary?.evidence.sessionPerformance?.impactSentence ??
-    (role === 'mobile'
-      ? sessionPerformance.items.find((i) => i.severity === 'investigate' || i.severity === 'watch')
-          ?.block.impactSentence ?? null
-      : null);
+    role === 'mobile' && primary?.kind === 'release_review'
+      ? null
+      : primary?.evidence.sessionPerformance?.impactSentence ??
+        (role === 'mobile'
+          ? sessionPerformance.items.find(
+              (i) => i.severity === 'investigate' || i.severity === 'watch',
+            )?.block.impactSentence ?? null
+          : null);
 
   return {
     morning,

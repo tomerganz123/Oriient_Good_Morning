@@ -15,11 +15,20 @@ export function IssueCard({
   onEvidence: () => void;
   onHandoff: () => void;
 }) {
-  const walkBits = issue.evidence.walkMetrics
-    ?.filter((m) => m.visibility === 'primary' || m.visibility === 'supporting')
-    .slice(0, 2)
-    .map((m) => `${m.label} ${m.delta}`)
-    .join(' · ');
+  // On secondary release cards, summary already carries the build comparison — skip walkBits.
+  const walkBits =
+    !primary && issue.kind === 'release_review'
+      ? null
+      : issue.evidence.walkMetrics
+          ?.filter((m) => m.visibility === 'primary' || m.visibility === 'supporting')
+          .slice(0, 2)
+          .map((m) => `${m.label} ${m.delta}`)
+          .join(' · ');
+
+  const secondarySummary =
+    issue.kind === 'release_review'
+      ? issue.summary.replace(/\s*≥100 m[^.]*\./i, '.').replace(/\s{2,}/g, ' ').trim()
+      : issue.summary;
 
   return (
     <article className={`issue-card ${primary ? '' : 'is-secondary'}`}>
@@ -28,14 +37,14 @@ export function IssueCard({
           {issue.severityLabel ?? (issue.urgency === 'action' ? 'Act today' : 'Watch')}
         </span>
         {issue.contextLabel && (
-          <span className="badge badge-context">{issue.contextLabel}</span>
+          <span className={`badge badge-context`}>{issue.contextLabel}</span>
         )}
         <span className={`badge owner-${issue.owner}`}>Owned by {issue.owner}</span>
         <span className="badge">{issue.customer}</span>
       </div>
       <h3>{issue.headline}</h3>
-      {!primary && <p>{issue.summary}</p>}
-      {issue.evidence.comparisonLabel && !primary && (
+      {!primary && <p>{secondarySummary}</p>}
+      {issue.evidence.comparisonLabel && !primary && issue.kind !== 'release_review' && (
         <p className="freshness" style={{ marginTop: '0.5rem' }}>
           {issue.evidence.comparisonLabel}
         </p>

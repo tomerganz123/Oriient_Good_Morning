@@ -10,17 +10,14 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const dataDir = path.join(root, 'data');
 
 describe('Session retest: dates and event filters', () => {
-  it('Dec 2 Ops uses Tue Dec 1 vs Tue Nov 24; mode on; check scheduled', () => {
+  it('Dec 2 Ops map opening stays cutoff-safe; mode on; check scheduled', () => {
     const ops = buildMorningSnapshot(dataDir, '2026-12-02', 'ops');
-    expect(ops.decisionLine).toMatch(/Tue, Dec 1/);
-    expect(ops.decisionLine).toMatch(/Tue, Nov 24/);
-    expect(ops.decisionLine).not.toMatch(/Sunday/i);
-    expect(ops.decisionLine).toMatch(/scheduled/i);
-    expect(ops.decisionLine).toMatch(/renovation mode is on/i);
+    expect(ops.decisionLine).toMatch(/0\.697/);
+    expect(ops.decisionLine).toMatch(/scheduled for Dec 4/i);
+    expect(ops.decisionLine).not.toMatch(/Sunday|overdue|mode-off|first off/i);
     expect(ops.leadImpactSentence).toMatch(/190 of 753/);
     expect(ops.leadImpactSentence).toMatch(/127 of 725/);
     expect(ops.leadImpactSentence).toMatch(/Tue, Dec 1/);
-    expect(ops.decisionLine).not.toMatch(/mode-off|first off/i);
     expect(ops.leadImpactSentence ?? '').not.toMatch(/mode-off|first off/i);
   });
 
@@ -66,8 +63,10 @@ describe('Session retest: dates and event filters', () => {
     expect(release.evidence.sessionPerformance?.compare.current.total).toBe(435);
     expect(release.evidence.counts.new_positioned).toBe(494);
     expect(release.evidence.counts.new_sessions).toBe(881);
-    expect(mobile.leadImpactSentence).toMatch(/Dec 6/);
-    expect(mobile.leadImpactSentence).toMatch(/Nov 29/);
+    // Daily all-version impact stays on the release evidence block, not the opening.
+    expect(mobile.leadImpactSentence).toBeNull();
+    expect(release.evidence.sessionPerformance?.impactSentence ?? '').toMatch(/Dec 6/);
+    expect(release.evidence.sessionPerformance?.impactSentence ?? '').toMatch(/Nov 29/);
   });
 
   it('Kaasberg Go 5.2.0 is Android-only; Hollis 24.48 is shopper-only', () => {

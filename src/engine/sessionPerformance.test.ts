@@ -99,8 +99,11 @@ describe('session performance numerics (Dec 7)', () => {
     const sp = release.evidence.sessionPerformance!;
     expect(sp.compare.current.total).toBe(435);
     expect(sp.compare.current.positioned).toBe(296);
-    expect(mobile.leadImpactSentence).toMatch(/296 sessions found a position on Sun, Dec 6/);
-    expect(mobile.leadImpactSentence).toMatch(/34\.8%/);
+    expect(mobile.leadImpactSentence).toBeNull();
+    expect(sp.impactSentence ?? '').toMatch(/296 sessions found a position on Sun, Dec 6/);
+    expect(sp.impactSentence ?? '').toMatch(/34\.8%/);
+    expect(mobile.decisionLine).toMatch(/Recommend pausing expansion/i);
+    expect(mobile.decisionLine).not.toMatch(/47\.9%|34\.8%/);
   });
 
   it('Ops Houston lead impact and Ops KPIs unchanged', () => {

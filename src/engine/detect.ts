@@ -248,15 +248,19 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
       computeWalkKpis(pos.baseline),
     );
 
-    const modeOffFirst = pack.bi
-      .filter(
-        (b) =>
-          b.store_id === store.store_id &&
-          b.store_status === 'Renovation' &&
-          b.renovation_mode === 'off',
-      )
-      .map((b) => b.date)
-      .sort()[0];
+    // Only cite mode-off dates that are already visible under the morning cutoff.
+    const modeOffFirst =
+      pack.bi
+        .filter(
+          (b) =>
+            b.store_id === store.store_id &&
+            b.date <= lastDay &&
+            b.store_status === 'Renovation' &&
+            b.renovation_mode === 'off',
+        )
+        .map((b) => b.date)
+        .sort()[0] ?? null;
+    const modeOffObserved = modeOffFirst !== null;
 
     const recheckPhrase = recheck.overdue
       ? `The ${recheck.dueDate} map check is overdue`
@@ -278,13 +282,14 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
         : null;
 
     const summary = [
-      `Positioning ${formatRatePct(posCmp.baseline.rate)} → ${formatRatePct(posCmp.current.rate)} ${pos.label} (${formatPp(posCmp.deltaPp)}).`,
+      `Map health ${formatMapScore(breach.latestScore)} against a ${MAP_THRESHOLD.toFixed(2)} minimum (below since ${breach.firstBelow}).`,
       recheckPhrase
-        ? `${recheckPhrase}${modeOffDuringReno ? ' and renovation mode is off' : ''}.`
+        ? `${recheckPhrase}${modeOffDuringReno ? ' and renovation mode is off' : biLatest.renovation_mode === 'on' ? '; renovation mode was on' : ''}.`
         : modeOffDuringReno
           ? 'Renovation mode is off during remodel.'
-          : '',
-      `Map health ${formatMapScore(breach.latestScore)} (below ${MAP_THRESHOLD} since ${breach.firstBelow}).`,
+          : biLatest.renovation_mode === 'on'
+            ? 'Renovation mode was on.'
+            : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -293,10 +298,9 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
     const storeAssessment = {
       interpretation: 'map_ops_review',
       label: 'Store map and remodel review',
-      summary:
-        `Map health fell below ${MAP_THRESHOLD} on ${breach.firstBelow}, before the first observed mode-off day${modeOffFirst ? ` (${modeOffFirst})` : ''}. ` +
-        `Fewer sessions found a position even among people who walked at least 100 m (${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)}). ` +
-        `Verify the store layout and protection setting. The cause is still unconfirmed.`,
+      summary: modeOffObserved
+        ? `Map health fell below ${MAP_THRESHOLD} on ${breach.firstBelow}, before the first observed mode-off day (${modeOffFirst}). Fewer sessions found a position even among people who walked at least 100 m (${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)}). Verify the store layout and protection setting. The cause is still unconfirmed.`
+        : `Map health fell to ${formatMapScore(breach.latestScore)} on ${breach.firstBelow}. Renovation mode was ${biLatest.renovation_mode}. ${recheck.dueDate ? `The map check is scheduled for ${recheck.dueDate}.` : 'Confirm remodel status with the store.'} Verify the store layout and protection setting. The cause is still unconfirmed.`,
       overallTrend:
         walkKpiCmp.overallDeltaPp !== null && walkKpiCmp.overallDeltaPp <= -5
           ? 'declining'
@@ -327,7 +331,7 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
       evidence: {
         labels: [
           `Map health ${formatMapScore(breach.latestScore)} vs threshold ${MAP_THRESHOLD}; first below on ${breach.firstBelow}`,
-          `Status ${biLatest.store_status}, renovation mode ${biLatest.renovation_mode}${modeOffFirst ? ` (first off ${modeOffFirst})` : ''}`,
+          `Status ${biLatest.store_status}, renovation mode ${biLatest.renovation_mode}${modeOffObserved ? ` (first off ${modeOffFirst})` : ''}`,
           recheck.dueDate
             ? `Map recheck ${recheck.status === 'planned' ? 'scheduled' : recheck.status === 'due_today' ? 'due today' : recheck.status === 'overdue' ? 'overdue' : recheck.status.replace('_', ' ')} for ${recheck.dueDate}`
             : 'No map recheck scheduled',
@@ -354,7 +358,7 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
           renovation_mode: biLatest.renovation_mode,
           recheck_due: recheck.dueDate,
           recheck_status: recheck.status,
-          mode_off_first: modeOffFirst ?? null,
+          mode_off_first: modeOffFirst,
           blue_dot_current: blue?.current ?? null,
           blue_dot_baseline: blue?.baseline ?? null,
           blue_dot_delta_pp: blue?.deltaPp ?? null,
@@ -368,11 +372,15 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
           points: trend.map((t) => ({ label: t.date, value: t.score })),
         },
         uncertainty: [
-          'Map health fell below threshold before the first observed mode change.',
+          modeOffObserved
+            ? 'Map health fell below threshold before the first observed mode change.'
+            : 'Map health is below threshold while renovation mode remains on in the available days.',
           'A walk-length residual does not identify the cause of a store map issue.',
           'Blue-dot availability is a store-day median; it cannot be pooled into a fleet median.',
           'A delayed first fix and later interruptions can both reduce blue-dot availability.',
-          'Data does not establish who changed renovation mode or why.',
+          ...(modeOffObserved
+            ? ['Data does not establish who changed renovation mode or why.']
+            : []),
         ],
         sources: ['bi_store_daily.csv', 'sessions_daily.csv', 'context_events.csv'],
         nextCheck: recheck.overdue || recheck.dueToday
@@ -547,6 +555,128 @@ function filterVersion(
       r.sdk_version === v.sdk_version &&
       liveOnly(r.date, r.store_id),
   );
+}
+
+export interface RolloutGapMeasure {
+  customer: string;
+  platform: string;
+  appName: string;
+  newVersion: string;
+  priorVersion: string;
+  gapPp: number | null;
+  sensorRisePp: number | null;
+  newPositioned: number;
+  newSessions: number;
+  oldPositioned: number;
+  oldSessions: number;
+  sensorNew: number;
+  sensorOld: number;
+  windowStart: string;
+  windowEnd: string;
+  renovatingExcluded: string[];
+}
+
+/**
+ * Signed positioning and sensor gaps for every shopper rollout, including pairs
+ * below alert thresholds. Live stores only — renovating stores are named exclusions.
+ */
+export function measureShopperRolloutGaps(pack: FilteredPack): RolloutGapMeasure[] {
+  const lastDay = pack.lastCompleteDay;
+  if (!lastDay) return [];
+  const datasetOpen = '2026-11-09';
+  const newVersions = discoverNewVersions(pack, datasetOpen);
+  const { groups } = joinSessionsWithLogs(pack.sessions, pack.logs);
+  const out: RolloutGapMeasure[] = [];
+  const renovatingNames = [
+    ...new Set(
+      pack.bi
+        .filter((b) => b.store_status === 'Renovation')
+        .map((b) => b.store_name),
+    ),
+  ];
+
+  for (const neu of newVersions) {
+    if (!/shopper|go/i.test(neu.app_name) || /associate/i.test(neu.app_name)) continue;
+    const windowStart = neu.firstSeen;
+    const windowEnd = (() => {
+      const d = new Date(neu.firstSeen + 'T12:00:00');
+      d.setDate(d.getDate() + 6);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    })();
+    const end = windowEnd < lastDay ? windowEnd : lastDay;
+    const windowDates = [
+      ...new Set(
+        pack.sessions
+          .map((s) => s.date)
+          .filter((d) => d >= windowStart && d <= end),
+      ),
+    ].sort();
+    if (!windowDates.length) continue;
+    const prior = priorVersionFor(pack, neu, windowDates);
+    if (!prior) continue;
+
+    const dateSet = new Set(windowDates);
+    const liveOnly = (date: string, storeId: string) => isLiveStoreDay(pack, date, storeId);
+    const newRows = filterVersion(pack.sessions, neu, dateSet, liveOnly);
+    const oldRows = filterVersion(pack.sessions, prior, dateSet, liveOnly);
+    const newPool = poolSessions(newRows);
+    const oldPool = poolSessions(oldRows);
+    if (newPool.sessions < 30 || oldPool.sessions < 30) continue;
+    const gap = deltaPp(
+      rate(newPool.positioned, newPool.sessions).rate,
+      rate(oldPool.positioned, oldPool.sessions).rate,
+    );
+    const newGroups = groups.filter(
+      (g) =>
+        dateSet.has(g.date) &&
+        g.customer === neu.customer &&
+        g.bundle_id === neu.bundle_id &&
+        g.platform === neu.platform &&
+        g.app_version === neu.app_version &&
+        g.sdk_version === neu.sdk_version &&
+        liveOnly(g.date, g.store_id),
+    );
+    const oldGroups = groups.filter(
+      (g) =>
+        dateSet.has(g.date) &&
+        g.customer === prior.customer &&
+        g.bundle_id === prior.bundle_id &&
+        g.platform === prior.platform &&
+        g.app_version === prior.app_version &&
+        g.sdk_version === prior.sdk_version &&
+        liveOnly(g.date, g.store_id),
+    );
+    const newSensor = endReasonRate(newGroups, 'SENSORS_FAILED_TO_RESTART');
+    const oldSensor = endReasonRate(oldGroups, 'SENSORS_FAILED_TO_RESTART');
+    const sensorRisePp = deltaPp(newSensor.rate, oldSensor.rate);
+
+    out.push({
+      customer: neu.customer,
+      platform: neu.platform,
+      appName: neu.app_name,
+      newVersion: neu.app_version,
+      priorVersion: prior.app_version,
+      gapPp: gap,
+      sensorRisePp,
+      newPositioned: newPool.positioned,
+      newSessions: newPool.sessions,
+      oldPositioned: oldPool.positioned,
+      oldSessions: oldPool.sessions,
+      sensorNew: newSensor.count,
+      sensorOld: oldSensor.count,
+      windowStart,
+      windowEnd: end,
+      renovatingExcluded: renovatingNames.filter((name) =>
+        pack.stores.some(
+          (s) => s.customer === neu.customer && s.store_name === name,
+        ),
+      ),
+    });
+  }
+  return out;
 }
 
 export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {

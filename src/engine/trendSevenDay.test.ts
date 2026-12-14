@@ -90,8 +90,9 @@ describe('Status labels and KPI copy', () => {
     const hq = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'kaasberg_hq');
     const affected = hq.kpis.find((k) => k.id === 'material_declines');
     expect(affected?.label).toMatch(/Stores affected by an active issue/i);
-    expect(affected?.value).toMatch(/3 stores show/i);
-    expect(affected?.value).toMatch(/too little data/i);
+    expect(affected?.value).toBe(
+      '3 stores show the Android issue. Haarlem Pilot has too little data.',
+    );
   });
 
   it('keeps Ops daily decline count and labels seven-day separately', () => {

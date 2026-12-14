@@ -55,8 +55,10 @@ describe('Final QA regressions', () => {
     expect(houston.evidence.counts.recheck_status).toBe('planned');
     expect(ops.decisionLine).toMatch(/scheduled/i);
     expect(ops.decisionLine).not.toMatch(/overdue/i);
-    expect(ops.decisionLine).toMatch(/renovation mode is on/i);
-    expect(houston.summary).toMatch(/Nov 24|vs\./i);
+    expect(ops.decisionLine).toMatch(/0\.697/);
+    expect(ops.decisionLine).toMatch(/renovation setting/i);
+    expect(houston.summary).toMatch(/renovation mode was on/i);
+    expect(houston.evidence.assessment?.summary ?? '').toMatch(/scheduled for 2026-12-04/i);
   });
 
   it('Dec 3 Kaasberg release is a watch with visible sample; one-day window', () => {

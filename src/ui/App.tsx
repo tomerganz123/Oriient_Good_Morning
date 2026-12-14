@@ -74,23 +74,38 @@ export function App() {
       return;
     }
     let cancelled = false;
+    const requestRole = role;
+    const requestMorning = morning;
+    const requestCustomer = customerFilter;
     // Clear previous identity content immediately so no cross-customer bleed while loading.
     setSnapshot(null);
     setLoading(true);
+    setError(null);
     (async () => {
       try {
         const scoped =
-          isInternalRole(role) && customerFilter
-            ? `${role}__${customerScopeSlug(customerFilter)}`
-            : role;
-        const res = await fetch(`/generated/mornings/${morning}/${scoped}.json`);
-        if (!res.ok) throw new Error(`No snapshot for ${morning} / ${scoped}`);
+          isInternalRole(requestRole) && requestCustomer
+            ? `${requestRole}__${customerScopeSlug(requestCustomer)}`
+            : requestRole;
+        const res = await fetch(`/generated/mornings/${requestMorning}/${scoped}.json`);
+        if (!res.ok) throw new Error(`No snapshot for ${requestMorning} / ${scoped}`);
         const data = (await res.json()) as MorningSnapshot;
-        if (!cancelled) {
-          setSnapshot(data);
-          setError(null);
-          setLoading(false);
+        if (cancelled) return;
+        const roleOk = data.role === requestRole;
+        const morningOk = data.morning === requestMorning;
+        const scopeOk =
+          requestCustomer === null || requestCustomer === undefined
+            ? data.customerScope === null ||
+              (requestRole === 'hollis_hq' && data.customerScope === 'Hollis Market') ||
+              (requestRole === 'kaasberg_hq' && data.customerScope === 'Kaasberg')
+            : data.customerScope === requestCustomer;
+        if (!roleOk || !morningOk || !scopeOk) {
+          // Stale or mismatched payload — keep loading until a matching response arrives.
+          return;
         }
+        setSnapshot(data);
+        setError(null);
+        setLoading(false);
       } catch (e) {
         if (!cancelled) {
           setError(e instanceof Error ? e.message : 'Failed to load snapshot');
@@ -108,6 +123,8 @@ export function App() {
   }
 
   function onRoleSelect(next: RoleId) {
+    setSnapshot(null);
+    setLoading(true);
     setRole(next);
     if (next !== 'ops' && next !== 'mobile') {
       setCustomerFilter(null);
@@ -163,7 +180,7 @@ export function App() {
 
       {loading && <p className="freshness">Loading briefing…</p>}
       {error && <p className="freshness">{error}</p>}
-      {snapshot && manifest && morning && (
+      {!loading && snapshot && manifest && morning && (
         <Dashboard
           key={`${role}-${morning}-${customerFilter ?? 'all'}`}
           snapshot={snapshot}

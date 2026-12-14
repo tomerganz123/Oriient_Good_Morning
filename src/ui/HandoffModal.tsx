@@ -51,7 +51,7 @@ export function HandoffModal({
       <div className="panel-backdrop" onClick={onClose} aria-hidden />
       <aside className="panel" role="dialog" aria-modal="true" aria-labelledby="handoff-title">
         <div className="panel__header">
-          <h2 id="handoff-title">Copy handoff</h2>
+          <h2 id="handoff-title">Suggested message</h2>
           <button ref={closeRef} type="button" className="btn btn-secondary" onClick={onClose}>
             Close
           </button>
@@ -68,7 +68,7 @@ export function HandoffModal({
         />
         <div className="issue-actions">
           <button type="button" className="btn btn-primary" onClick={copy}>
-            Copy
+            Copy message
           </button>
         </div>
       </aside>
