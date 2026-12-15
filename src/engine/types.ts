@@ -320,6 +320,8 @@ export interface MorningSnapshot {
   sessionPerformance: import('./sessionPerformance').SessionPerformancePanel | null;
   /** At most one material impact sentence for the lead issue. */
   leadImpactSentence: string | null;
+  /** Mobile-only SDK & Version Health inventory (null for Ops/HQ). */
+  sdkHealth: import('./sdkHealth').SdkHealthPanel | null;
 }
 
 /** Optional V2 context — V1 returns empty. */

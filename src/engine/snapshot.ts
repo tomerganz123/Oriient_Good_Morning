@@ -8,6 +8,10 @@ import {
   mergeStoreSignalWatches,
 } from './detect';
 import { buildHollisSdkControl, buildKpis, classifyRolloutOutcomes } from './kpis';
+import {
+  annotateSdkHealthPeersHidden,
+  buildSdkHealthPanel,
+} from './sdkHealth';
 import { buildWeekendSummary } from './monday';
 import { filterPackAsOf, loadDataPack } from './parse';
 import { formatMapScore, formatPp, formatRatePct } from './rates';
@@ -448,6 +452,12 @@ export function buildMorningSnapshot(
       ? [buildHollisSdkControl(pack)].filter(Boolean)
       : [];
   const rolloutStatuses = role === 'mobile' ? classifyRolloutOutcomes(pack) : [];
+  let sdkHealth =
+    role === 'mobile' ? buildSdkHealthPanel(pack) : null;
+  if (role === 'mobile' && sdkHealth && customerScope) {
+    const allPack = scopePack(filtered, null);
+    sdkHealth = annotateSdkHealthPeersHidden(sdkHealth, buildSdkHealthPanel(allPack));
+  }
 
   const primary = withWalk[0];
   const adoptionShareLine =
@@ -500,6 +510,7 @@ export function buildMorningSnapshot(
     rolloutStatuses,
     sessionPerformance,
     leadImpactSentence,
+    sdkHealth,
   };
 }
 

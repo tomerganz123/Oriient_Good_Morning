@@ -5,6 +5,7 @@ import { IssueCard } from './IssueCard';
 import { EvidencePanel } from './EvidencePanel';
 import { HandoffModal } from './HandoffModal';
 import { SessionPerformanceDisclosure } from './SessionPerformance';
+import { SdkHealthPanelView } from './SdkHealthPanel';
 
 export function Dashboard({
   snapshot,
@@ -218,6 +219,18 @@ export function Dashboard({
         <button type="button" className="btn btn-secondary" onClick={() => setShowAll(false)}>
           Show top 3
         </button>
+      )}
+
+      {snapshot.role === 'mobile' && snapshot.sdkHealth && (
+        <SdkHealthPanelView
+          panel={snapshot.sdkHealth}
+          customerScoped={Boolean(snapshot.customerScope)}
+          onOpenEvidence={(issueId) => {
+            const issue = snapshot.allIssues.find((i) => i.id === issueId);
+            if (issue) setEvidenceIssue(issue);
+          }}
+          onViewAllCustomers={() => onCustomerFilterChange(null)}
+        />
       )}
 
       {snapshot.rolloutStatuses && snapshot.rolloutStatuses.length > 0 && (

@@ -107,7 +107,7 @@ function endReasonRate(
   return { count, sessions, rate: rate(count, sessions).rate };
 }
 
-function isLiveStoreDay(pack: FilteredPack, date: string, storeId: string): boolean {
+export function isLiveStoreDay(pack: FilteredPack, date: string, storeId: string): boolean {
   const bi = pack.bi.find((b) => b.date === date && b.store_id === storeId);
   return bi?.store_status === 'Live';
 }
