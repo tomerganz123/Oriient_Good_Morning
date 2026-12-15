@@ -1,5 +1,17 @@
 import type { IssueRecord, SummaryDraft } from './types';
 
+/** Compact release card line from structured walk deltas — never period-trim prose. */
+export function compactReleaseComparison(issue: IssueRecord): string | null {
+  if (issue.kind !== 'release_review') return null;
+  const rows = issue.evidence.walkMetrics?.filter(
+    (m) => m.id === 'overall' || m.id === 'walk100',
+  );
+  if (rows && rows.length > 0) {
+    return rows.map((m) => `${m.label} ${m.delta}`).join(' · ');
+  }
+  return null;
+}
+
 export function IssueCard({
   issue,
   draft,
@@ -15,7 +27,8 @@ export function IssueCard({
   onEvidence: () => void;
   onHandoff: () => void;
 }) {
-  // On secondary release cards, summary already carries the build comparison — skip walkBits.
+  const releaseCompact = compactReleaseComparison(issue);
+
   const walkBits =
     !primary && issue.kind === 'release_review'
       ? null
@@ -25,10 +38,12 @@ export function IssueCard({
           .map((m) => `${m.label} ${m.delta}`)
           .join(' · ');
 
-  const secondarySummary =
-    issue.kind === 'release_review'
-      ? issue.summary.replace(/\s*≥100 m[^.]*\./i, '.').replace(/\s{2,}/g, ' ').trim()
-      : issue.summary;
+  const secondaryBody =
+    !primary && issue.kind === 'release_review'
+      ? releaseCompact || issue.summary
+      : !primary
+        ? issue.summary
+        : null;
 
   return (
     <article className={`issue-card ${primary ? '' : 'is-secondary'}`}>
@@ -43,7 +58,7 @@ export function IssueCard({
         <span className="badge">{issue.customer}</span>
       </div>
       <h3>{issue.headline}</h3>
-      {!primary && <p>{secondarySummary}</p>}
+      {secondaryBody && <p>{secondaryBody}</p>}
       {issue.evidence.comparisonLabel && !primary && issue.kind !== 'release_review' && (
         <p className="freshness" style={{ marginTop: '0.5rem' }}>
           {issue.evidence.comparisonLabel}

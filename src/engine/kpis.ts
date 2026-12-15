@@ -244,6 +244,12 @@ export function classifyRolloutOutcomes(pack: FilteredPack): RolloutStatus[] {
   for (const r of releases) {
     byKey.set(`${r.customer}|${r.bundleId ?? ''}|${r.platform ?? ''}`, r);
   }
+  // Same live-store eligibility as KPI extremes (excludes renovating store-days).
+  const liveMeasures = measureShopperRolloutGaps(pack);
+  const measureKey = (customer: string, platform: string) => `${customer}|${platform}`;
+  const measureByKey = new Map(
+    liveMeasures.map((m) => [measureKey(m.customer, m.platform), m]),
+  );
 
   return observed.map((o) => {
     const key = `${o.customer}|${o.bundle_id}|${o.platform}`;
@@ -266,32 +272,36 @@ export function classifyRolloutOutcomes(pack: FilteredPack): RolloutStatus[] {
         reason: 'Positioning gap meets watch sample rules but not full review confirmation.',
       };
     }
-    // Enough concurrent history to judge: seven days and large samples → no material decline
-    const rows = pack.sessions.filter(
-      (s) =>
-        s.customer === o.customer &&
-        s.bundle_id === o.bundle_id &&
-        s.platform === o.platform &&
-        s.date >= o.firstSeen,
-    );
-    const sessions = rows.reduce((a, r) => a + r.sessions, 0);
-    const days = new Set(rows.map((r) => r.date)).size;
-    if (sessions >= RELEASE_REVIEW_MIN && days >= 2) {
+    const measure = measureByKey.get(measureKey(o.customer, o.platform));
+    const sessions = measure
+      ? measure.newSessions + measure.oldSessions
+      : 0;
+    const days = measure
+      ? Math.max(
+          1,
+          Math.round(
+            (new Date(measure.windowEnd + 'T12:00:00').getTime() -
+              new Date(measure.windowStart + 'T12:00:00').getTime()) /
+              86400000,
+          ) + 1,
+        )
+      : 0;
+    if (measure && sessions >= RELEASE_REVIEW_MIN && days >= 2) {
       return {
         customer: o.customer,
         platform: o.platform,
         appName: o.app_name,
         outcome: 'no_material_decline' as const,
-        reason: `Eligible concurrent comparison with ${sessions} sessions over ${days} days; no ≥${RELEASE_GAP_PP} pp confirmed regression.`,
+        reason: `Eligible concurrent comparison with ${sessions} sessions over ${days} days (live stores); no ≥${RELEASE_GAP_PP} pp confirmed regression.`,
       };
     }
-    if (sessions < RELEASE_WATCH_MIN) {
+    if (!measure || sessions < RELEASE_WATCH_MIN) {
       return {
         customer: o.customer,
         platform: o.platform,
         appName: o.app_name,
         outcome: 'insufficient_evidence' as const,
-        reason: `Only ${sessions} sessions on the new build — below watch minimum.`,
+        reason: `Only ${sessions} live-store sessions across the comparable builds — below watch minimum.`,
       };
     }
     return {

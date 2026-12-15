@@ -155,6 +155,9 @@ function decisionLineFor(
     rolloutStatuses: RolloutStatus[];
     allIssues: IssueRecord[];
     customerScope: string | null;
+    /** Briefing morning — used for deadline wording (not the wall clock). */
+    morning: string;
+    /** Prior completed day — used for telemetry figures only. */
     lastCompleteDay: string | null;
     adoptionShareLine?: string | null;
   },
@@ -233,15 +236,10 @@ function decisionLineFor(
     );
     const due = lead.evidence.counts.recheck_due;
     const status = lead.evidence.counts.recheck_status;
+    // Deadline phrases follow briefing morning (encoded in recheck_status); map score is lastCompleteDay.
     let overdueBit = '';
-    if (status === 'overdue' && typeof due === 'string' && opts.lastCompleteDay) {
-      const dueTime = new Date(due + 'T12:00:00').getTime();
-      const lastTime = new Date(opts.lastCompleteDay + 'T12:00:00').getTime();
-      const daysLate = Math.max(0, Math.round((lastTime - dueTime) / 86400000));
-      overdueBit =
-        daysLate > 0
-          ? `The ${formatMonthDay(due)} check is ${daysLate} day${daysLate === 1 ? '' : 's'} overdue.`
-          : `The ${formatMonthDay(due)} check is overdue.`;
+    if (status === 'overdue' && typeof due === 'string' && opts.morning > due) {
+      overdueBit = `The ${formatMonthDay(due)} map check is overdue.`;
     } else if (status === 'due_today' && typeof due === 'string') {
       overdueBit = `The ${formatMonthDay(due)} check is due today.`;
     } else if (status === 'planned' && typeof due === 'string') {
@@ -460,6 +458,7 @@ export function buildMorningSnapshot(
     rolloutStatuses,
     allIssues: allWithWalk,
     customerScope,
+    morning,
     lastCompleteDay: pack.lastCompleteDay,
     adoptionShareLine,
   });
