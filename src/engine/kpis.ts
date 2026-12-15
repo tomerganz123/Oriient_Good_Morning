@@ -182,7 +182,7 @@ export function buildOpsKpis(
     },
     {
       id: 'weekly_decline',
-      label: `Stores with ≥${TREND_DECLINE_PP} pp same-weekday decline`,
+      label: `Stores with positioning success down ≥${TREND_DECLINE_PP} pp`,
       value: `${declining.length} of ${eligible.length}`,
       target:
         declining.length === 0 && eligible.length > 0
