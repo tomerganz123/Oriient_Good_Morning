@@ -102,7 +102,7 @@ describe('session performance numerics (Dec 7)', () => {
     expect(mobile.leadImpactSentence).toBeNull();
     expect(sp.impactSentence ?? '').toMatch(/296 sessions found a position on Sun, Dec 6/);
     expect(sp.impactSentence ?? '').toMatch(/34\.8%/);
-    expect(mobile.decisionLine).toMatch(/Recommend pausing expansion/i);
+    expect(mobile.decisionLine).toMatch(/Ask the release owner to hold/i);
     expect(mobile.decisionLine).not.toMatch(/47\.9%|34\.8%/);
   });
 

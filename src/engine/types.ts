@@ -183,6 +183,10 @@ export interface IssueEvidence {
   sessionPerformance?: import('./sessionPerformance').SessionPerformanceBlock;
   /** Confirming and non-confirming stores under a release review. */
   attachedStores?: AttachedStoreEvidence[];
+  /** Internal evidence: how sessions ended vs comparator (from SDK logs). */
+  sessionEndReasons?: import('./sessionEndReasons').SessionEndReasonEvidence;
+  /** Compact milestone timeline for priority/evidence (Ops store issues). */
+  timeline?: Array<{ date: string; label: string }>;
 }
 
 export interface IssueRecord {
@@ -243,7 +247,7 @@ export interface RolloutStatus {
 }
 
 export interface WeekendHighlight {
-  kind: 'new' | 'deteriorated' | 'recovered' | 'adoption' | 'outstanding';
+  kind: 'new' | 'deteriorated' | 'recovered' | 'adoption' | 'unresolved';
   title: string;
   detail: string;
   issueId?: string;
@@ -322,6 +326,8 @@ export interface MorningSnapshot {
   leadImpactSentence: string | null;
   /** Mobile-only SDK & Version Health inventory (null for Ops/HQ). */
   sdkHealth: import('./sdkHealth').SdkHealthPanel | null;
+  /** Mobile All-customers insight under the Kaasberg priority (Hollis SDK peer). */
+  peerSdkInsight: string | null;
 }
 
 /** Optional V2 context — V1 returns empty. */

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { formatPp, formatRatePct } from '../engine/rates';
 import type { IssueRecord } from './types';
 import { SessionPerformanceBlockView } from './SessionPerformance';
 
@@ -56,6 +57,22 @@ export function EvidencePanel({
             <p className="freshness">Comparison: {issue.evidence.comparisonLabel}</p>
           )}
         </section>
+
+        {issue.evidence.timeline && issue.evidence.timeline.length > 0 && (
+          <section>
+            <h3>Timeline</h3>
+            <ol className="timeline-list">
+              {issue.evidence.timeline
+                .slice()
+                .sort((a, b) => a.date.localeCompare(b.date))
+                .map((t) => (
+                  <li key={`${t.date}-${t.label}`}>
+                    <strong>{t.date}</strong> — {t.label}
+                  </li>
+                ))}
+            </ol>
+          </section>
+        )}
 
         {issue.evidence.attachedStores && issue.evidence.attachedStores.length > 0 && (
           <section>
@@ -121,6 +138,61 @@ export function EvidencePanel({
               {issue.evidence.assessment.walk100Trend}; distance/duration:{' '}
               {issue.evidence.assessment.behaviorTrend}
             </p>
+          </section>
+        )}
+
+        {!isHq && issue.evidence.sessionEndReasons && (
+          <section className="end-reasons">
+            <h3>How sessions ended</h3>
+            <p className="freshness">{issue.evidence.sessionEndReasons.windowNote}</p>
+            <table
+              style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.85rem' }}
+            >
+              <thead>
+                <tr>
+                  <th align="left">Reason</th>
+                  <th align="right">Current</th>
+                  <th align="right">Prior</th>
+                  <th align="right">Change</th>
+                </tr>
+              </thead>
+              <tbody>
+                {issue.evidence.sessionEndReasons.rows.map((r) => (
+                  <tr key={r.reasonId}>
+                    <td>{r.label}</td>
+                    <td align="right">
+                      {r.incomplete
+                        ? 'Incomplete logs'
+                        : r.currentCount === null
+                          ? '—'
+                          : `${r.currentCount.toLocaleString()} · ${formatRatePct(r.currentRate)}`}
+                    </td>
+                    <td align="right">
+                      {r.incomplete
+                        ? 'Incomplete logs'
+                        : r.baselineCount === null
+                          ? '—'
+                          : `${r.baselineCount.toLocaleString()} · ${formatRatePct(r.baselineRate)}`}
+                    </td>
+                    <td align="right">
+                      {r.incomplete || r.deltaPp === null ? '—' : formatPp(r.deltaPp)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="freshness">
+              Comparator: {issue.evidence.sessionEndReasons.baselineLabel} →{' '}
+              {issue.evidence.sessionEndReasons.currentLabel}. Denominators{' '}
+              {issue.evidence.sessionEndReasons.baselineStarts.toLocaleString()} and{' '}
+              {issue.evidence.sessionEndReasons.currentStarts.toLocaleString()} starts.
+            </p>
+            {issue.evidence.sessionEndReasons.interpretation && (
+              <p>{issue.evidence.sessionEndReasons.interpretation}</p>
+            )}
+            {issue.evidence.sessionEndReasons.peerNote && (
+              <p className="freshness">{issue.evidence.sessionEndReasons.peerNote}</p>
+            )}
           </section>
         )}
 
@@ -205,7 +277,20 @@ export function EvidencePanel({
         {chart && (
           <section>
             <h3>Chart</h3>
-            <div className="chart" role="img" aria-label="Evidence chart">
+            <p className="freshness">
+              {chart.kind === 'map_trend'
+                ? 'Axis: map health score (0–1), three decimal places'
+                : 'Axis: percentage of sessions'}
+            </p>
+            <div
+              className="chart"
+              role="img"
+              aria-label={
+                chart.kind === 'map_trend'
+                  ? 'Map health score trend with numeric axis'
+                  : 'Percentage comparison chart with numeric axis'
+              }
+            >
               {chart.points.map((p) => {
                 const v = p.value ?? 0;
                 const width =

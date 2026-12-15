@@ -47,50 +47,70 @@ function SessionPerfChart({ block }: { block: SessionPerformanceBlock }) {
   );
   const point = block.trend.find((p) => p.date === selected) ?? null;
 
+  const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(max * f));
+  const dateTicks = block.trend.filter((_, i) => i === 0 || i === block.trend.length - 1 || i % 3 === 0);
+
   return (
     <div className="sp-chart">
-      <div className="sp-chart__plot" role="img" aria-label="14-day total and positioned sessions">
-        {block.trend.map((p) => {
-          const tH = p.total == null ? 0 : (p.total / max) * 100;
-          const pH = p.positioned == null ? 0 : (p.positioned / max) * 100;
-          const active = selected === p.date;
-          const hasEvent = block.events.some((e) => e.inChartWindow && e.date === p.date);
-          return (
-            <button
-              key={p.date}
-              type="button"
-              className={`sp-chart__col ${active ? 'is-active' : ''} ${p.missing ? 'is-missing' : ''}`}
-              onClick={() => setSelected(p.date)}
-              aria-pressed={active}
-              aria-label={`${p.date}: total ${p.total ?? 'missing'}, positioned ${p.positioned ?? 'missing'}`}
-            >
-              <span className="sp-chart__bars">
-                {!p.missing && (
-                  <>
-                    <span className="sp-chart__bar sp-chart__bar--total" style={{ height: `${tH}%` }} />
-                    <span
-                      className="sp-chart__bar sp-chart__bar--pos"
-                      style={{ height: `${pH}%` }}
-                    />
-                  </>
-                )}
-              </span>
-              <span
-                className={`sp-chart__mark ${hasEvent ? '' : 'is-empty'}`}
-                title={hasEvent ? 'Scoped event' : undefined}
-                aria-hidden={!hasEvent}
-              />
-              <span className="sp-chart__date">{p.date.slice(5)}</span>
-            </button>
-          );
-        })}
+      <div
+        className="sp-chart__plot"
+        role="img"
+        aria-label={`14-day session counts (sessions). Y-axis 0 to ${max} sessions.`}
+      >
+        <div className="sp-chart__yaxis" aria-hidden>
+          {[...yTicks].reverse().map((t) => (
+            <span key={t}>{t.toLocaleString()}</span>
+          ))}
+        </div>
+        <div className="sp-chart__cols">
+          {block.trend.map((p) => {
+            const tH = p.total == null ? 0 : (p.total / max) * 100;
+            const pH = p.positioned == null ? 0 : (p.positioned / max) * 100;
+            const active = selected === p.date;
+            const hasEvent = block.events.some((e) => e.inChartWindow && e.date === p.date);
+            return (
+              <button
+                key={p.date}
+                type="button"
+                className={`sp-chart__col ${active ? 'is-active' : ''} ${p.missing ? 'is-missing' : ''}`}
+                onClick={() => setSelected(p.date)}
+                aria-pressed={active}
+                aria-label={`${p.date}: total ${p.total ?? 'missing'} sessions, positioned ${p.positioned ?? 'missing'} sessions`}
+              >
+                <span className="sp-chart__bars">
+                  {!p.missing && (
+                    <>
+                      <span className="sp-chart__bar sp-chart__bar--total" style={{ height: `${tH}%` }} />
+                      <span
+                        className="sp-chart__bar sp-chart__bar--pos"
+                        style={{ height: `${pH}%` }}
+                      />
+                    </>
+                  )}
+                </span>
+                <span
+                  className={`sp-chart__mark ${hasEvent ? '' : 'is-empty'}`}
+                  title={hasEvent ? 'Scoped event' : undefined}
+                  aria-hidden={!hasEvent}
+                />
+                <span className="sp-chart__date">{p.date.slice(5)}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
+      <div className="sp-chart__xticks" aria-hidden>
+        {dateTicks.map((p) => (
+          <span key={`xt-${p.date}`}>{p.date.slice(5)}</span>
+        ))}
+      </div>
+      <p className="sp-chart__units freshness">Vertical axis: session counts (not percentages)</p>
       <div className="sp-chart__legend">
         <span>
-          <i className="sp-swatch sp-swatch--total" /> Total
+          <i className="sp-swatch sp-swatch--total" /> Total sessions
         </span>
         <span>
-          <i className="sp-swatch sp-swatch--pos" /> Positioned
+          <i className="sp-swatch sp-swatch--pos" /> Positioned sessions
         </span>
       </div>
       {point && (
@@ -221,10 +241,12 @@ export function SessionPerformanceDisclosure({
   items,
   methodology,
   defaultScopeId,
+  aggregateNote,
 }: {
   items: SessionPerfListItem[];
   methodology: string;
   defaultScopeId: string | null;
+  aggregateNote?: string | null;
 }) {
   const [scopeId, setScopeId] = useState(defaultScopeId);
   const [expanded, setExpanded] = useState(false);
@@ -238,6 +260,7 @@ export function SessionPerformanceDisclosure({
       onToggle={(e) => setExpanded((e.target as HTMLDetailsElement).open)}
     >
       <summary>Session performance</summary>
+      {aggregateNote && <p className="briefing sp-impact">{aggregateNote}</p>}
       <p className="freshness">{methodology}</p>
       {items.length > 1 && (
         <div className="demo-bar__choices" style={{ marginBottom: '0.75rem' }}>

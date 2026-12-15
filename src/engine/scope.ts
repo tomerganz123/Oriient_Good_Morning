@@ -1,5 +1,4 @@
 import {
-  formatComparedDays,
   formatIsoRange,
   formatMonthDay,
   formatShortDate,
@@ -82,11 +81,8 @@ function hqStoreIssue(issue: IssueRecord): IssueRecord {
   const storeName = issue.storeName ?? 'A store';
   const currentDate = String(issue.evidence.counts.current_date ?? issue.firstSeen ?? '');
   const baselineDate = String(issue.evidence.counts.baseline_date ?? '');
-  const when =
-    currentDate && baselineDate
-      ? formatComparedDays(currentDate, baselineDate)
-      : 'versus the same weekday a week earlier';
-  const summary = `At ${storeName}, ${pos} of sessions found a reliable position ${when}, down from ${prior}. Confirm the layout and schedule a map check with Oriient.`;
+  const dayBit = currentDate ? ` on ${formatMonthDay(currentDate)}` : '';
+  const summary = `At ${storeName}, ${pos} of sessions found a position${dayBit}, down from ${prior} a week earlier. Ask the store to confirm the new layout and schedule a map check.`;
   return {
     ...issue,
     headline: `At ${storeName}, a map check is needed after layout changes`,

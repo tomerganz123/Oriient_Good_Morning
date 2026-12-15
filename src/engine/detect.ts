@@ -14,6 +14,10 @@ import {
 } from './compare';
 import { joinSessionsWithLogs } from './parse';
 import { deltaPp, formatMapScore, formatPp, formatPpProse, formatRatePct, rate } from './rates';
+import {
+  buildReleaseEndReasonEvidence,
+  buildStoreEndReasonEvidence,
+} from './sessionEndReasons';
 import type {
   AlertKind,
   AttachedStoreEvidence,
@@ -110,6 +114,57 @@ function endReasonRate(
 export function isLiveStoreDay(pack: FilteredPack, date: string, storeId: string): boolean {
   const bi = pack.bi.find((b) => b.date === date && b.store_id === storeId);
   return bi?.store_status === 'Live';
+}
+
+function adjacentLocalDays(later: string, earlier: string): boolean {
+  const a = new Date(earlier + 'T12:00:00').getTime();
+  const b = new Date(later + 'T12:00:00').getTime();
+  return Math.round((b - a) / 86400000) === 1;
+}
+
+/** Consecutive daily map-score decreases ending on lastDay (unrounded). Stops on gap, flat, or increase. */
+export function mapDeclineStreak(
+  pack: FilteredPack,
+  storeId: string,
+  lastDay: string,
+): {
+  days: number;
+  startDate: string | null;
+  startScore: number | null;
+  endDate: string | null;
+  endScore: number | null;
+} {
+  const rows = pack.bi
+    .filter((b) => b.store_id === storeId && b.date <= lastDay)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (rows.length < 2) {
+    return { days: 0, startDate: null, startScore: null, endDate: null, endScore: null };
+  }
+  let days = 0;
+  for (let i = rows.length - 1; i > 0; i--) {
+    if (!adjacentLocalDays(rows[i].date, rows[i - 1].date)) break;
+    if (rows[i].map_health_score < rows[i - 1].map_health_score) days += 1;
+    else break;
+  }
+  if (days === 0) {
+    const last = rows[rows.length - 1];
+    return {
+      days: 0,
+      startDate: null,
+      startScore: null,
+      endDate: last.date,
+      endScore: last.map_health_score,
+    };
+  }
+  const end = rows[rows.length - 1];
+  const start = rows[rows.length - 1 - days];
+  return {
+    days,
+    startDate: start.date,
+    startScore: start.map_health_score,
+    endDate: end.date,
+    endScore: end.map_health_score,
+  };
 }
 
 /** Find contiguous run of below-threshold map scores ending on lastDay. */
@@ -235,9 +290,6 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
     const alertKinds: AlertKind[] = ['map_health', 'positioning_degradation'];
     if (recheck.overdue) alertKinds.push('recheck_overdue');
 
-    const modeOffDuringReno =
-      biLatest.store_status === 'Renovation' && biLatest.renovation_mode === 'off';
-
     const trend = mapHealthTrend(pack, store.store_id, lastDay);
     const priorBi = pack.bi.find(
       (b) => b.date === priorWeekday && b.store_id === store.store_id,
@@ -281,15 +333,63 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
         ? `Session time with a reliable blue dot (median) ${formatRatePct(blue.baseline)} → ${formatRatePct(blue.current)} (${formatPp(blue.deltaPp)}; ${formatMonthDay(blue.baselineDate)} → ${formatMonthDay(blue.currentDate)}; ${blue.baselineSessions} → ${blue.currentSessions} sessions)`
         : null;
 
+    const streak = mapDeclineStreak(pack, store.store_id, lastDay);
+    const renoStart = pack.events.find(
+      (e) => e.store_id === store.store_id && e.type === 'renovation_start',
+    );
+    const timeline: Array<{ date: string; label: string }> = [];
+    if (renoStart?.date) {
+      timeline.push({
+        date: renoStart.date,
+        label: 'Remodel noted in store context',
+      });
+    }
+    if (streak.days > 0 && streak.startDate && streak.startScore !== null) {
+      timeline.push({
+        date: streak.startDate,
+        label: `Map health decline started (${formatMapScore(streak.startScore)})`,
+      });
+    }
+    timeline.push({
+      date: breach.firstBelow,
+      label: `Fell below ${MAP_THRESHOLD.toFixed(2)} (${formatMapScore(breach.latestScore)} latest)`,
+    });
+    if (modeOffObserved && modeOffFirst) {
+      timeline.push({
+        date: modeOffFirst,
+        label: 'First observed renovation mode off (store still listed under renovation)',
+      });
+    }
+    if (recheck.dueDate) {
+      timeline.push({
+        date: recheck.dueDate,
+        label:
+          recheck.status === 'overdue'
+            ? 'Map check overdue'
+            : recheck.status === 'due_today'
+              ? 'Map check due today'
+              : 'Map check scheduled',
+      });
+    }
+
+    const streakSentence =
+      streak.days > 0 &&
+      streak.startDate &&
+      streak.startScore !== null &&
+      streak.endScore !== null
+        ? `Map health fell for ${streak.days} straight day${streak.days === 1 ? '' : 's'}, from ${formatMapScore(streak.startScore)} on ${formatMonthDay(streak.startDate)} to ${formatMapScore(streak.endScore)} on ${formatMonthDay(lastDay)}.`
+        : `Map health is ${formatMapScore(breach.latestScore)} against a ${MAP_THRESHOLD.toFixed(2)} minimum.`;
+
+    // Card face: first sentence + nextCheck. Intermediate milestones live on the timeline.
     const summary = [
-      `Map health ${formatMapScore(breach.latestScore)} against a ${MAP_THRESHOLD.toFixed(2)} minimum (below since ${breach.firstBelow}).`,
-      recheckPhrase
-        ? `${recheckPhrase}${modeOffDuringReno ? ' and renovation mode is off' : biLatest.renovation_mode === 'on' ? '; renovation mode was on' : ''}.`
-        : modeOffDuringReno
-          ? 'Renovation mode is off during remodel.'
-          : biLatest.renovation_mode === 'on'
-            ? 'Renovation mode was on.'
-            : '',
+      streakSentence,
+      `It fell below ${MAP_THRESHOLD.toFixed(2)} on ${formatMonthDay(breach.firstBelow)}.`,
+      modeOffObserved && modeOffFirst
+        ? `Renovation mode switched off on ${formatMonthDay(modeOffFirst)} while the store was still listed under renovation.`
+        : biLatest.renovation_mode === 'on'
+          ? 'Renovation mode was on.'
+          : '',
+      recheckPhrase ? `${recheckPhrase}.` : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -299,7 +399,7 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
       interpretation: 'map_ops_review',
       label: 'Store map and remodel review',
       summary: modeOffObserved
-        ? `Map health fell below ${MAP_THRESHOLD} on ${breach.firstBelow}, before the first observed mode-off day (${modeOffFirst}). Fewer sessions found a position even among people who walked at least 100 m (${formatRatePct(walkKpiCmp.current.walk100Positioning)} vs ${formatRatePct(walkKpiCmp.baseline.walk100Positioning)}). Verify the store layout and protection setting. The cause is still unconfirmed.`
+        ? `${streakSentence ? streakSentence + ' ' : ''}Map health fell below ${MAP_THRESHOLD} on ${breach.firstBelow}, before the first observed mode-off day (${modeOffFirst}). The decline predates the setting change. Ask Ops to check the layout and confirm whether renovation mode should be on. The cause is still unconfirmed.`
         : `Map health fell to ${formatMapScore(breach.latestScore)} on ${breach.firstBelow}. Renovation mode was ${biLatest.renovation_mode}. ${recheck.dueDate ? `The map check is scheduled for ${recheck.dueDate}.` : 'Confirm remodel status with the store.'} Verify the store layout and protection setting. The cause is still unconfirmed.`,
       overallTrend:
         walkKpiCmp.overallDeltaPp !== null && walkKpiCmp.overallDeltaPp <= -5
@@ -365,24 +465,35 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
           blue_dot_meets: blue?.meetsThreshold ? 1 : 0,
           current_date: lastDay,
           baseline_date: priorWeekday,
+          decline_streak_days: streak.days,
+          decline_start_date: streak.startDate,
+          decline_start_score: streak.startScore,
+          days_below_threshold: breach.scores.length,
         },
         comparisonLabel: pos.label,
         chart: {
           kind: 'map_trend',
           points: trend.map((t) => ({ label: t.date, value: t.score })),
         },
+        timeline,
         uncertainty: [
           modeOffObserved
-            ? 'Map health fell below threshold before the first observed mode change.'
+            ? 'Map health fell below threshold before the first observed mode change. The decline predates the setting change.'
             : 'Map health is below threshold while renovation mode remains on in the available days.',
           'A walk-length residual does not identify the cause of a store map issue.',
           'Blue-dot availability is a store-day median; it cannot be pooled into a fleet median.',
           'A delayed first fix and later interruptions can both reduce blue-dot availability.',
+          'End-reason aggregates do not connect a specific session outcome to a reason or establish cause. Do not add reason counts to explain unpositioned sessions.',
           ...(modeOffObserved
             ? ['Data does not establish who changed renovation mode or why.']
             : []),
         ],
-        sources: ['bi_store_daily.csv', 'sessions_daily.csv', 'context_events.csv'],
+        sources: [
+          'bi_store_daily.csv',
+          'sessions_daily.csv',
+          'context_events.csv',
+          'sdk_session_end_logs.jsonl',
+        ],
         nextCheck: recheck.overdue || recheck.dueToday
           ? 'Confirm the current remodel and protective mode with Ops. Arrange the map recheck.'
           : 'Confirm remodel and protective mode with Ops; verify map health trajectory.',
@@ -397,10 +508,86 @@ export function detectStoreHealth(pack: FilteredPack): IssueRecord[] {
               }
             : m,
         ),
+        sessionEndReasons: buildStoreEndReasonEvidence(pack, {
+          storeId: store.store_id,
+          storeName: store.store_name,
+          customer: store.customer,
+          currentDate: lastDay,
+          baselineDate: priorWeekday,
+        }) ?? undefined,
       },
     });
   }
 
+  return issues;
+}
+
+/**
+ * Trend-to-watch when map score is still at/above threshold but has been declining
+ * for several consecutive local days — no breach prediction.
+ */
+export function detectMapStreakWatches(pack: FilteredPack): IssueRecord[] {
+  const lastDay = pack.lastCompleteDay;
+  if (!lastDay) return [];
+  const breached = new Set(
+    pack.bi
+      .filter((b) => b.date === lastDay && b.map_health_score < MAP_THRESHOLD)
+      .map((b) => b.store_id),
+  );
+  const issues: IssueRecord[] = [];
+  for (const store of pack.stores) {
+    if (breached.has(store.store_id)) continue;
+    const latest = pack.bi.find((b) => b.date === lastDay && b.store_id === store.store_id);
+    if (!latest || latest.map_health_score < MAP_THRESHOLD) continue;
+    const streak = mapDeclineStreak(pack, store.store_id, lastDay);
+    if (streak.days < 5 || !streak.startDate || streak.startScore === null || streak.endScore === null) {
+      continue;
+    }
+    issues.push({
+      id: `map_streak:${store.store_id}`,
+      kind: 'weekly_watch',
+      urgency: 'watch',
+      owner: 'ops',
+      customer: store.customer,
+      storeId: store.store_id,
+      storeName: store.store_name,
+      headline: `${store.store_name} map trend to watch`,
+      summary: `Map health fell for ${streak.days} straight days, from ${formatMapScore(streak.startScore)} on ${formatMonthDay(streak.startDate)} to ${formatMapScore(streak.endScore)} on ${formatMonthDay(lastDay)}. Still above ${MAP_THRESHOLD.toFixed(2)} — watch the trend without treating this as a breach.`,
+      firstSeen: streak.startDate,
+      alertKinds: ['map_health'],
+      linkedIssueIds: [],
+      evidence: {
+        labels: [
+          `Decline streak ${streak.days} days (${formatMapScore(streak.startScore)} → ${formatMapScore(streak.endScore)})`,
+          `Latest map health ${formatMapScore(latest.map_health_score)} vs ${MAP_THRESHOLD.toFixed(2)} threshold`,
+          'Trend to watch — no breach predicted from this streak alone',
+        ],
+        counts: {
+          map_health: latest.map_health_score,
+          decline_streak_days: streak.days,
+          decline_start_date: streak.startDate,
+          decline_start_score: streak.startScore,
+          current_date: lastDay,
+        },
+        timeline: [
+          {
+            date: streak.startDate,
+            label: `Map health decline started (${formatMapScore(streak.startScore)})`,
+          },
+          {
+            date: lastDay,
+            label: `Latest score ${formatMapScore(streak.endScore)} (still above threshold)`,
+          },
+        ],
+        comparisonLabel: 'Consecutive daily map scores',
+        uncertainty: [
+          'A multi-day decline above threshold is a watch signal, not a confirmed map breach.',
+        ],
+        sources: ['bi_store_daily.csv'],
+        nextCheck: 'Keep watching map health and remodel context before scheduling a recheck.',
+      },
+    });
+  }
   return issues;
 }
 
@@ -855,7 +1042,18 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
     const urgency = meetsReview ? 'action' : 'watch';
     const newTimeout = endReasonRate(newGroups, 'NO_POSITION_TIMEOUT');
     const oldTimeout = endReasonRate(oldGroups, 'NO_POSITION_TIMEOUT');
+    const newPermission = endReasonRate(newGroups, 'PERMISSION_DENIED');
+    const oldPermission = endReasonRate(oldGroups, 'PERMISSION_DENIED');
     const windowLabel = formatIsoRange(windowStart, end);
+    const sessionEndReasons = buildReleaseEndReasonEvidence({
+      currentGroups: newGroups,
+      baselineGroups: oldGroups,
+      newVersion: neu.app_version,
+      priorVersion: prior.app_version,
+      windowStart,
+      windowEnd: end,
+      confirmingStores: confirmingStores.length,
+    });
 
     const mixLabel =
       assessment.mix.mixExplainedPp !== null && assessment.mix.residualPp !== null
@@ -936,6 +1134,8 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
           sensor_old: oldSensor.count,
           timeout_new: newTimeout.count,
           timeout_old: oldTimeout.count,
+          permission_new: newPermission.count,
+          permission_old: oldPermission.count,
           confirming_stores: confirmingStores.length,
           confirming_dates: datesWithBoth.length,
           confirming_store_ids: confirmingStores.join(','),
@@ -977,6 +1177,7 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
           'Shorter sessions and walks could be consequences of failures or abandonment; aggregates cannot establish causality.',
           '≥100 m positioning is success among sessions that eventually walked 100 m — not time-to-fix within 100 m.',
           'Store attachments support investigation; they do not prove the SDK caused every failure.',
+          'End-reason aggregates do not connect a specific session outcome to a reason or establish cause. Do not add reason counts to explain unpositioned sessions.',
           assessment.mix.note,
         ],
         sources: [
@@ -986,7 +1187,7 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
           'context_events.csv',
         ],
         nextCheck:
-          'Ask the release owner to assess holding further expansion. Reproduce pause/resume on both builds and investigate sensor restart behavior.',
+          'Ask the release owner to hold the rollout at its current level. Background and reopen the app on both builds to check whether the sensors restart.',
         assessment: {
           interpretation: assessment.interpretation,
           label: assessment.label,
@@ -1000,6 +1201,7 @@ export function detectReleaseReviews(pack: FilteredPack): IssueRecord[] {
         },
         walkMetrics: walkMetricsForRole(walkKpiCmp, 'mobile'),
         attachedStores,
+        sessionEndReasons: sessionEndReasons ?? undefined,
       },
     });
 
@@ -1125,7 +1327,8 @@ export function mergeStoreSignalWatches(watches: IssueRecord[]): IssueRecord[] {
     }
     const pos = list.find((i) => i.id.startsWith('weekly_watch:'));
     const blue = list.find((i) => i.id.startsWith('blue_dot_watch:'));
-    const base = pos ?? blue ?? list[0];
+    const streak = list.find((i) => i.id.startsWith('map_streak:'));
+    const base = streak ?? pos ?? blue ?? list[0];
     const c: Record<string, string | number | null> = { ...base.evidence.counts };
     for (const other of list) {
       if (other === base) continue;
@@ -1155,6 +1358,8 @@ export function mergeStoreSignalWatches(watches: IssueRecord[]): IssueRecord[] {
         (currentDate ? sameWeekdayOneWeekEarlier(currentDate) : ''),
     );
     const labels = [
+      streak?.summary ?? null,
+      ...(streak?.evidence.labels ?? []),
       posRate !== null && priorRate !== null
         ? `Sessions that found a position ${formatRatePct(priorRate)} → ${formatRatePct(posRate)} (${formatPp(c.delta_pp as number | null)}${baselineDate && currentDate ? `; ${formatMonthDay(baselineDate)} → ${formatMonthDay(currentDate)}` : ''})`
         : null,
@@ -1168,14 +1373,17 @@ export function mergeStoreSignalWatches(watches: IssueRecord[]): IssueRecord[] {
 
     merged.push({
       ...base,
-      id: `store_watch:${storeId}`,
-      headline: `${base.storeName ?? 'Store'} weekly store review`,
-      summary: labels.slice(0, 2).join(' '),
+      id: streak ? `map_streak:${storeId}` : `store_watch:${storeId}`,
+      headline: streak
+        ? `${base.storeName ?? 'Store'} map trend to watch`
+        : `${base.storeName ?? 'Store'} weekly store review`,
+      summary: streak?.summary ?? labels.slice(0, 2).join(' '),
       alertKinds: [...new Set(list.flatMap((i) => i.alertKinds))],
       linkedIssueIds: [...new Set(list.flatMap((i) => i.linkedIssueIds))],
       evidence: {
         ...base.evidence,
         labels,
+        timeline: streak?.evidence.timeline ?? base.evidence.timeline,
         counts: c,
         uncertainty: [
           ...(base.evidence.uncertainty ?? []),

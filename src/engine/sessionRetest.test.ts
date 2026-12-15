@@ -39,15 +39,16 @@ describe('Session retest: dates and event filters', () => {
     expect(JSON.stringify(hq.drafts)).not.toMatch(/Sunday/i);
   });
 
-  it('Dec 4 Hollis HQ uses Thu Dec 3 vs Thu Nov 26 in opening and draft', () => {
+  it('Dec 4 Hollis HQ uses Dec 3 vs a week earlier in opening and draft', () => {
     const hq = buildMorningSnapshot(dataDir, '2026-12-04', 'hollis_hq');
-    expect(hq.decisionLine).toMatch(/Thu, Dec 3/);
-    expect(hq.decisionLine).toMatch(/Thu, Nov 26/);
+    expect(hq.decisionLine).toMatch(/on Dec 3/);
+    expect(hq.decisionLine).toMatch(/a week earlier/);
     expect(hq.decisionLine).toMatch(/70\.5%/);
     expect(hq.decisionLine).toMatch(/80\.3%/);
     expect(hq.decisionLine).not.toMatch(/Sunday/i);
+    expect(hq.decisionLine).not.toMatch(/Owned by|Kaasberg|Go Android 0 of 0/i);
     const draft = Object.values(hq.drafts)[0];
-    expect(draft?.body).toMatch(/Thu, Dec 3/);
+    expect(draft?.body).toMatch(/on Dec 3/);
     expect(draft?.body).not.toMatch(/Sunday/i);
     const sp = hq.issues[0]?.evidence.sessionPerformance?.compare;
     expect(sp?.current.unpositioned).toBe(210);

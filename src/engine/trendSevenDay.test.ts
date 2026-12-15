@@ -100,7 +100,7 @@ describe('Status labels and KPI copy', () => {
     const weekly = ops.kpis.find((k) => k.id === 'weekly_decline');
     expect(weekly?.value).toBe('3 of 9');
     expect(weekly?.comparisonLabel).toMatch(/same weekday/i);
-    expect(weekly?.detail).toMatch(/Seven-day/i);
+    expect(weekly?.detail).toMatch(/Weekly all-app/i);
     expect(ops.kpis.find((k) => k.id === 'map_threshold')?.target).toMatch(/0\.70|0\.57/);
   });
 });

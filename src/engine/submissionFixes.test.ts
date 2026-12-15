@@ -44,19 +44,17 @@ describe('Submission fixes', () => {
     expect(r5.evidence.counts.walk_old_den).toBe(822);
   });
 
-  it('Houston opening uses briefing deadlines without day-count noise on Dec 7', () => {
+  it('Houston opening uses briefing-morning overdue day counts', () => {
     const ops4 = buildMorningSnapshot(dataDir, '2026-12-04', 'ops');
     expect(ops4.decisionLine).toMatch(/due today/i);
     expect(ops4.decisionLine).not.toMatch(/overdue/i);
     expect(ops4.decisionLine).toMatch(/0\.654/);
 
     const ops5 = buildMorningSnapshot(dataDir, '2026-12-05', 'ops');
-    expect(ops5.decisionLine).toMatch(/The Dec 4 map check is overdue/);
-    expect(ops5.decisionLine).not.toMatch(/day[s]? overdue/i);
+    expect(ops5.decisionLine).toMatch(/The Dec 4 map check is 1 day overdue/);
 
     const ops7 = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'ops');
-    expect(ops7.decisionLine).toMatch(/The Dec 4 map check is overdue/);
-    expect(ops7.decisionLine).not.toMatch(/2 days|3 days|day overdue/i);
+    expect(ops7.decisionLine).toMatch(/The Dec 4 map check is 3 days overdue/);
     expect(ops7.decisionLine).toMatch(/0\.570/);
   });
 

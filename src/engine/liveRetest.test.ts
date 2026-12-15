@@ -50,10 +50,11 @@ describe('Live retest corrections', () => {
 
   it('Dec 7 Mobile and Ops openings match the retest copy', () => {
     const mobile = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'mobile');
-    expect(mobile.decisionLine).toMatch(/Recommend pausing expansion of Kaasberg Go Android 5\.2\.0/i);
+    expect(mobile.decisionLine).toMatch(
+      /Ask the release owner to hold the Kaasberg Go Android 5\.2\.0 rollout/i,
+    );
     expect(mobile.decisionLine).toMatch(/85\.9%.*56\.1%/);
-    expect(mobile.decisionLine).toMatch(/62\.3%/);
-    expect(mobile.decisionLine).toMatch(/11\.4%/);
+    expect(mobile.decisionLine).toMatch(/Background and reopen/i);
     expect(mobile.decisionLine).not.toMatch(/47\.9%|34\.8%/);
     expect(mobile.leadImpactSentence).toBeNull();
 
@@ -61,7 +62,7 @@ describe('Live retest corrections', () => {
     expect(ops.decisionLine).toMatch(/Recheck the Houston Heights map today/i);
     expect(ops.decisionLine).toMatch(/0\.57/);
     expect(ops.decisionLine).toMatch(/0\.70/);
-    expect(ops.decisionLine).toMatch(/overdue/i);
+    expect(ops.decisionLine).toMatch(/3 days overdue|overdue/i);
   });
 
   it('Kaasberg HQ stores-affected copy names Haarlem once', () => {

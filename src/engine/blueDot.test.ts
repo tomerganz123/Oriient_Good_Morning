@@ -87,11 +87,14 @@ describe('copy and control fixes', () => {
   it('Mobile control reads distinct SDK versions from source rows', () => {
     const mobile = buildMorningSnapshot(dataDir, DEFAULT_MORNING, 'mobile');
     const control = mobile.controls[0];
-    expect(control.detail).toMatch(/SDK 4\.7\.2/);
-    expect(control.detail).toMatch(/SDK 4\.8\.0/);
-    expect(control.detail).not.toMatch(/Both ship SDK 4\.8\.0/);
+    expect(control.title).toMatch(/SDK 4\.8\.0/);
+    expect(control.detail).toMatch(/85%/);
+    expect(control.detail).toMatch(/5191\/6090/);
+    expect(control.detail).toMatch(/3993\/4692/);
+    expect(control.detail).toMatch(/Start with the Kaasberg integration/);
+    expect(control.detail).not.toMatch(/ruled out|universal SDK claim/i);
     expect(mobile.decisionLine).toMatch(/5\.2\.0/);
-    expect(mobile.decisionLine).toMatch(/versus 5\.1\.3/);
+    expect(mobile.decisionLine).toMatch(/5\.1\.3/);
   });
 
   it('Mobile does not label clean Hollis rollouts as pending', () => {

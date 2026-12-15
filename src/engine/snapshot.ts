@@ -1,7 +1,8 @@
-import { formatIsoRange, formatMonthDay } from './calendar';
+import { formatMonthDay } from './calendar';
 import {
   assembleRankedIssues,
   detectBlueDotWatches,
+  detectMapStreakWatches,
   detectReleaseReviews,
   detectStoreHealth,
   detectWeeklyWatches,
@@ -19,7 +20,7 @@ import {
   annotateIssueStatus,
   previousMorning,
 } from './statusLabels';
-import type { FilteredPack, IssueRecord, RolloutStatus } from './types';
+import type { FilteredPack, IssueRecord, MorningSnapshot, RolloutStatus } from './types';
 import {
   filterIssuesByCustomer,
   identityById,
@@ -38,12 +39,7 @@ import {
   curatedAiSelections,
   deterministicDraft,
 } from './summarize';
-import type {
-  MetricVisibility,
-  MorningSnapshot,
-  RoleId,
-  SummaryDraft,
-} from './types';
+import type { MetricVisibility, RoleId, SummaryDraft } from './types';
 import { DEFAULT_MORNING } from './types';
 
 const PRINCIPLE =
@@ -240,10 +236,16 @@ function decisionLineFor(
     );
     const due = lead.evidence.counts.recheck_due;
     const status = lead.evidence.counts.recheck_status;
-    // Deadline phrases follow briefing morning (encoded in recheck_status); map score is lastCompleteDay.
+    // Deadlines use briefing morning; map score is lastCompleteDay telemetry.
     let overdueBit = '';
     if (status === 'overdue' && typeof due === 'string' && opts.morning > due) {
-      overdueBit = `The ${formatMonthDay(due)} map check is overdue.`;
+      const dueTime = new Date(due + 'T12:00:00').getTime();
+      const morningTime = new Date(opts.morning + 'T12:00:00').getTime();
+      const daysLate = Math.max(0, Math.round((morningTime - dueTime) / 86400000));
+      overdueBit =
+        daysLate > 0
+          ? `The ${formatMonthDay(due)} map check is ${daysLate} day${daysLate === 1 ? '' : 's'} overdue.`
+          : `The ${formatMonthDay(due)} map check is overdue.`;
     } else if (status === 'due_today' && typeof due === 'string') {
       overdueBit = `The ${formatMonthDay(due)} check is due today.`;
     } else if (status === 'planned' && typeof due === 'string') {
@@ -283,13 +285,17 @@ function decisionLineFor(
         : 'the prior build';
     const windowBit =
       typeof windowStart === 'string' && typeof windowEnd === 'string'
-        ? ` on ${formatIsoRange(windowStart, windowEnd)}`
+        ? (() => {
+            const a = formatMonthDay(windowStart);
+            const b = formatMonthDay(windowEnd);
+            const sameMonth = a.split(' ')[0] === b.split(' ')[0];
+            return ` over ${a}–${sameMonth ? b.split(' ')[1] : b}`;
+          })()
         : '';
     if (lead.urgency === 'watch') {
       return `Watch ${lead.appName ?? 'app'} ${lead.platform ?? ''}${verLabel}. Positioning ${formatRatePct(cur)} versus ${formatRatePct(base)} on ${versus} with a still-building sample. Keep the counts visible before treating this as a confirmed review.`;
     }
-    const shareBit = opts.adoptionShareLine ? ` ${opts.adoptionShareLine}` : '';
-    return `Recommend pausing expansion of ${lead.appName ?? 'app'} ${lead.platform ?? 'Android'}${verLabel}. Positioning fell from ${formatRatePct(base)} to ${formatRatePct(cur)} versus ${versus}${windowBit}.${shareBit} Test pause and resume on both builds.`;
+    return `Ask the release owner to hold the ${lead.appName ?? 'app'} ${lead.platform ?? 'Android'}${verLabel} rollout at its current level. Positioning fell from ${formatRatePct(base)} on ${versus} to ${formatRatePct(cur)} on ${typeof newVer === 'string' ? newVer : 'the new build'}${windowBit}. Background and reopen the app on both builds to check whether the sensors restart.`;
   }
   if (role === 'kaasberg_hq' || role === 'hollis_hq') {
     return lead.summary;
@@ -356,8 +362,9 @@ function collectRankedIssues(
   const releaseIssues = scopeIssues(detectReleaseReviews(pack), role, customerScope);
   const { watches } = detectWeeklyWatches(pack);
   const blueWatches = detectBlueDotWatches(pack);
+  const streakWatches = detectMapStreakWatches(pack);
   const mergedWatches = mergeStoreSignalWatches(
-    filterIssuesByCustomer([...watches, ...blueWatches], customerScope),
+    filterIssuesByCustomer([...watches, ...blueWatches, ...streakWatches], customerScope),
   );
   const scopedWatches = isHq
     ? mergedWatches.map(sanitizeIssueForHq)
@@ -406,14 +413,26 @@ export function buildMorningSnapshot(
     ),
     priorIssues,
   );
-  const sessionPerformance = buildSessionPerformancePanel(pack, role, customerScope);
+  let sessionPerformance = buildSessionPerformancePanel(pack, role, customerScope);
+  const openActions = allWithWalk.filter((i) => i.urgency === 'action');
+  const leadSp = sessionPerformance.items[0];
+  if (
+    leadSp &&
+    (leadSp.severity === 'ok' || leadSp.severity === 'low_volume') &&
+    openActions.length > 0
+  ) {
+    sessionPerformance = {
+      ...sessionPerformance,
+      aggregateNote: `Overall performance stayed within the alert threshold. ${openActions.length} issue${openActions.length === 1 ? '' : 's'} still need${openActions.length === 1 ? 's' : ''} attention.`,
+    };
+  }
 
   let weekendSummary = buildWeekendSummary(pack, role, customerScope);
   if (weekendSummary && isHq) {
     weekendSummary = {
       ...weekendSummary,
       highlights: weekendSummary.highlights
-        .filter((h) => h.kind === 'outstanding' || h.kind === 'new' || h.kind === 'deteriorated')
+        .filter((h) => h.kind === 'unresolved' || h.kind === 'new' || h.kind === 'deteriorated')
         .map((h) => ({
           ...h,
           detail: h.detail.replace(/sensor|SDK|pause\/resume|residual/gi, '').trim(),
@@ -447,9 +466,10 @@ export function buildMorningSnapshot(
     drafts[issue.id] = draft;
   }
 
+  // Hollis SDK peer insight is shown once under the Kaasberg Mobile priority (All customers).
   const controls =
-    role === 'mobile'
-      ? [buildHollisSdkControl(pack)].filter(Boolean)
+    role === 'mobile' && !customerScope
+      ? ([buildHollisSdkControl(pack)].filter(Boolean) as MorningSnapshot['controls'])
       : [];
   const rolloutStatuses = role === 'mobile' ? classifyRolloutOutcomes(pack) : [];
   let sdkHealth =
@@ -478,8 +498,9 @@ export function buildMorningSnapshot(
     : secondaryTeamCue(role, allWithWalk, decision, primary);
 
   // Daily all-version impact stays under evidence / disclosure — not the release decision line.
+  // HQ openings stay plain-language; session counts belong in evidence only.
   const leadImpactSentence =
-    role === 'mobile' && primary?.kind === 'release_review'
+    isHq || (role === 'mobile' && primary?.kind === 'release_review')
       ? null
       : primary?.evidence.sessionPerformance?.impactSentence ??
         (role === 'mobile'
@@ -487,6 +508,12 @@ export function buildMorningSnapshot(
               (i) => i.severity === 'investigate' || i.severity === 'watch',
             )?.block.impactSentence ?? null
           : null);
+
+  const peerControl =
+    role === 'mobile' && !customerScope ? buildHollisSdkControl(pack) : null;
+  const peerSdkInsight = peerControl
+    ? `${peerControl.title}. ${peerControl.detail}`
+    : null;
 
   return {
     morning,
@@ -504,13 +531,14 @@ export function buildMorningSnapshot(
     drafts,
     packets,
     principle: PRINCIPLE,
-    controls: controls as MorningSnapshot['controls'],
+    controls,
     secondaryTeamLine: also?.line ?? null,
     secondaryIssueId: also?.issueId ?? null,
     rolloutStatuses,
     sessionPerformance,
     leadImpactSentence,
     sdkHealth,
+    peerSdkInsight,
   };
 }
 

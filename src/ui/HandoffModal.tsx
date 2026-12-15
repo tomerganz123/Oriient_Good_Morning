@@ -57,7 +57,11 @@ export function HandoffModal({
           </button>
         </div>
         <p className="freshness">
-          AI-drafted from the data below. Edit before sending. Doesn't create a ticket.
+          {draft.path === 'ai_assisted'
+            ? 'AI-assisted draft — wording from curated AI fact selection. Edit before sending. Does not create a ticket.'
+            : draft.path === 'standard'
+              ? 'Standard summary — template text from the issue fields. Edit before sending. Does not create a ticket.'
+              : 'Suggested message — edit before sending. Does not create a ticket.'}
         </p>
         <textarea
           ref={areaRef}

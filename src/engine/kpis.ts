@@ -32,7 +32,6 @@ import {
   RELEASE_REVIEW_MIN,
   RELEASE_WATCH_MIN,
   TREND_DECLINE_PP,
-  TREND_MIN_CURRENT_SESSIONS,
   WEEKLY_WATCH_MIN_SESSIONS,
 } from './types';
 
@@ -146,9 +145,13 @@ export function buildOpsKpis(
   const sevenDeclining = sevenEligible.filter((s) => s.meetsThreshold);
   const sevenLow = sevenDay.filter((s) => s.lowVolume || s.exclusionReason);
   const windows = trendWindowsForPack(pack);
-  const sevenLabel = windows
-    ? `${formatMonthDay(windows.current.start)}–${formatMonthDay(windows.current.end)} vs ${formatMonthDay(windows.baseline.start)}–${formatMonthDay(windows.baseline.end)} (seven days)`
-    : 'seven days vs prior weeks';
+  const sevenCurrentLabel = windows
+    ? `${formatMonthDay(windows.current.start)}–${formatMonthDay(windows.current.end)}`
+    : 'last 7 days';
+  const sevenBaselineLabel = windows
+    ? `${formatMonthDay(windows.baseline.start)}–${formatMonthDay(windows.baseline.end)} (prior ${windows.baseline.weeks ?? 3} weeks)`
+    : 'prior weeks';
+  const sevenLabel = `${sevenCurrentLabel} vs ${sevenBaselineLabel}`;
 
   const mapTarget =
     failing.length === 0
@@ -181,16 +184,23 @@ export function buildOpsKpis(
       id: 'weekly_decline',
       label: `Stores with ≥${TREND_DECLINE_PP} pp same-weekday decline`,
       value: `${declining.length} of ${eligible.length}`,
-      target: 'Same-weekday diagnostic — separate from seven-day trends',
+      target:
+        declining.length === 0 && eligible.length > 0
+          ? 'No stores declined'
+          : `≥${TREND_DECLINE_PP} pp drop · ≥${WEEKLY_WATCH_MIN_SESSIONS} starts each day`,
       comparisonLabel: dailyLabel,
-      methodology: `Same weekday one week earlier (≥${WEEKLY_WATCH_MIN_SESSIONS} sessions each day). “Seven-day” means seven full local days versus the preceding weeks — shown separately below.`,
+      methodology: `Same weekday one week earlier (≥${WEEKLY_WATCH_MIN_SESSIONS} sessions each day). Weekly all-app trends (${sevenLabel}) are listed separately in details — not a second face value.`,
       tone: declining.length ? 'watch' : 'ok',
       detail: [
         lowVol.length ? `${lowVol.length} low-volume on daily view` : null,
-        sevenLabel
-          ? `Seven-day all-app (${sevenLabel}): ${sevenDeclining.length} of ${sevenEligible.length} (≥${TREND_MIN_CURRENT_SESSIONS} sessions)`
-          : `Seven-day all-app: ${sevenDeclining.length} of ${sevenEligible.length}`,
-        sevenLow.length ? `${sevenLow.length} excluded from seven-day` : null,
+        `Weekly all-app (${sevenLabel}): ${
+          sevenEligible.length === 0
+            ? 'insufficient coverage'
+            : sevenDeclining.length === 0
+              ? `No stores declined (${sevenEligible.length} eligible)`
+              : `${sevenDeclining.length} of ${sevenEligible.length}`
+        }`,
+        sevenLow.length ? `${sevenLow.length} excluded from weekly window` : null,
       ]
         .filter(Boolean)
         .join(' · '),
@@ -205,13 +215,13 @@ export function buildOpsKpis(
           storeId: `7d-${s.storeId}`,
           storeName: s.storeName,
           customer: s.customer,
-          detail: `Seven days: ${s.detail}`,
+          detail: `Weekly all-app: ${s.detail}`,
         })),
         ...sevenLow.map((s) => ({
           storeId: `ex-${s.storeId}`,
           storeName: s.storeName,
           customer: s.customer,
-          detail: `Excluded from seven-day: ${s.exclusionReason ?? 'low sample'}`,
+          detail: `Excluded from weekly window: ${s.exclusionReason ?? 'low sample'}`,
         })),
       ],
     },
@@ -346,7 +356,6 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
   const excluded = [
     ...new Set(measures.flatMap((m) => m.renovatingExcluded)),
   ];
-  const control = buildHollisSdkControl(pack);
 
   const rolloutValue =
     denom === 0 ? 'No prior build' : `${reviewActions.length} of ${denom}`;
@@ -418,9 +427,6 @@ export function buildMobileKpis(pack: FilteredPack): KpiTile[] {
       methodology:
         'SENSORS_FAILED_TO_RESTART counts aggregated per build, then divided by starts. Most positive rate gap selected before rounding.',
       tone: worstSensor !== null && worstSensor >= 3 ? 'action' : 'ok',
-      detail: control
-        ? `Separate five-store Hollis Android control: ${control.detail}`
-        : undefined,
     },
   ];
 }
@@ -505,12 +511,26 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
   const sevenDay = evaluateStoreSevenDayTrends(pack).filter((s) => s.customer === customer);
   const sevenEligible = sevenDay.filter((s) => s.eligible);
   const sevenDeclining = sevenEligible.filter((s) => s.meetsThreshold);
-  const androidSeven = evaluateAppPlatformSevenDayTrends(pack).filter(
-    (s) =>
-      s.customer === customer &&
-      /go/i.test(s.appName ?? '') &&
-      s.platform === 'Android',
+  const sevenLow = sevenDay.filter((s) => s.lowVolume || s.exclusionReason);
+  const platformSeven = evaluateAppPlatformSevenDayTrends(pack).filter(
+    (s) => s.customer === customer,
   );
+  // Derive Android shopper/Go segments only from apps this customer actually runs.
+  const androidAppName = (() => {
+    const names = [
+      ...new Set(
+        platformSeven
+          .filter((s) => s.platform === 'Android' && s.appName)
+          .map((s) => s.appName as string),
+      ),
+    ];
+    const go = names.find((n) => /go/i.test(n));
+    const shopper = names.find((n) => /shopper/i.test(n));
+    return go ?? shopper ?? null;
+  })();
+  const androidSeven = androidAppName
+    ? platformSeven.filter((s) => s.appName === androidAppName && s.platform === 'Android')
+    : [];
   const androidEligible = androidSeven.filter((s) => s.eligible);
   const androidDeclining = androidEligible.filter((s) => s.meetsThreshold);
   const daily = detectWeeklyWatches(pack).storeResults.filter((s) => s.customer === customer);
@@ -518,8 +538,94 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
   const dailyDeclining = dailyEligible.filter((s) => s.meetsThreshold);
   const windows = trendWindowsForPack(pack);
   const sevenDates = windows
-    ? `${formatMonthDay(windows.current.start)}–${formatMonthDay(windows.current.end)} vs ${formatMonthDay(windows.baseline.start)}–${formatMonthDay(windows.baseline.end)}`
-    : 'seven days vs prior weeks';
+    ? `${formatMonthDay(windows.current.start)}–${formatMonthDay(windows.current.end)} vs ${formatMonthDay(windows.baseline.start)}–${formatMonthDay(windows.baseline.end)} (prior ${windows.baseline.weeks} weeks)`
+    : 'last 7 days vs prior weeks';
+
+  const declineCountLabel = (decliningN: number, eligibleN: number): string | null => {
+    if (eligibleN <= 0) return null;
+    if (decliningN === 0) return `No stores declined (${eligibleN} eligible)`;
+    return `${decliningN} of ${eligibleN}`;
+  };
+
+  const dailyPhrase = declineCountLabel(dailyDeclining.length, dailyEligible.length);
+  const weeklyPhrase = declineCountLabel(sevenDeclining.length, sevenEligible.length);
+  const androidPhrase = declineCountLabel(androidDeclining.length, androidEligible.length);
+  const androidSegmentLabel = androidAppName
+    ? `Weekly ${androidAppName} Android`
+    : null;
+
+  const comparisonRows: NonNullable<KpiTile['storeList']> = [
+    ...releases.flatMap((r) =>
+      (r.evidence.attachedStores ?? []).map((s) => ({
+        storeId: `${r.id}-${s.storeId}`,
+        storeName: s.storeName,
+        customer: r.customer,
+        detail:
+          s.status === 'confirming'
+            ? `Confirms ${r.appName ?? 'release'} (${s.oldPositioned}/${s.oldSessions} → ${s.newPositioned}/${s.newSessions}, ${s.gapPp !== null ? formatPp(s.gapPp) : 'n/a'})`
+            : s.reason ?? s.status,
+      })),
+    ),
+    ...maps.map((m) => ({
+      storeId: m.storeId ?? m.id,
+      storeName: m.storeName ?? 'Store',
+      customer: m.customer,
+      detail: 'Map health action',
+    })),
+  ];
+  if (dailyPhrase) {
+    comparisonRows.push({
+      storeId: 'cmp-daily',
+      storeName: 'Same-weekday all-app',
+      customer,
+      detail: `${dailyPhrase} · ${formatMonthDay(lastDay)} vs ${formatMonthDay(prior)}`,
+    });
+  }
+  if (weeklyPhrase) {
+    comparisonRows.push({
+      storeId: 'cmp-weekly',
+      storeName: 'Weekly all-app',
+      customer,
+      detail: `${weeklyPhrase} · ${sevenDates}`,
+    });
+  }
+  if (androidPhrase && androidSegmentLabel) {
+    comparisonRows.push({
+      storeId: 'cmp-android',
+      storeName: androidSegmentLabel,
+      customer,
+      detail: `${androidPhrase} · ${sevenDates}`,
+    });
+  }
+  for (const s of sevenLow) {
+    comparisonRows.push({
+      storeId: `ex-${s.storeId}`,
+      storeName: s.storeName,
+      customer: s.customer,
+      detail: `Excluded from weekly all-app: ${s.exclusionReason ?? 'low sample'}`,
+    });
+  }
+  for (const s of androidSeven.filter((r) => !r.eligible)) {
+    comparisonRows.push({
+      storeId: `ex-and-${s.storeId}`,
+      storeName: s.storeName,
+      customer: s.customer,
+      detail: `Excluded from ${androidSegmentLabel ?? 'Android'}: ${s.exclusionReason ?? 'low sample'}`,
+    });
+  }
+  for (const s of androidDeclining) {
+    comparisonRows.push({
+      storeId: `7d-and-${s.storeId}`,
+      storeName: s.storeName,
+      customer: s.customer,
+      detail: `${androidSegmentLabel}: ${s.detail}`,
+    });
+  }
+
+  const assocNote =
+    assocCmp.current.denominator > 0
+      ? ' Staff sessions are usually shorter. Compare this app with its own recent results.'
+      : '';
 
   return [
     {
@@ -539,52 +645,29 @@ export function buildHqKpis(pack: FilteredPack, customer: string): KpiTile[] {
       value: formatRatePct(assocCmp.current.rate),
       target: formatPp(assocCmp.deltaPp),
       comparisonLabel: label,
-      methodology:
-        'Associate apps vs the same weekday one week earlier. Usage mix differs from shopper apps.',
+      methodology: `Associate apps vs the same weekday one week earlier.${assocNote}`,
       tone: 'neutral',
+      detail: assocNote.trim() || undefined,
     },
     {
       id: 'material_declines',
       label: 'Stores affected by an active issue',
       value: affectedValue,
-      target: `Same-weekday all-app ${dailyDeclining.length} of ${dailyEligible.length}; seven-day all-app ${sevenDeclining.length} of ${sevenEligible.length}; seven-day Go Android ${androidDeclining.length} of ${androidEligible.length} (${sevenDates})`,
-      comparisonLabel: 'Active issues · expanded comparisons below',
+      target: 'Active issues only — decline diagnostics are in details',
+      comparisonLabel: 'Open issues',
       methodology:
-        'Union of corroborating stores on the active release plus map actions. Same-weekday and seven-day declines are diagnostics, not separate incidents.',
+        'Union of corroborating stores on the active release plus map actions. Same-weekday and weekly declines are separate diagnostics, shown only when the selected customer has an eligible population.',
       tone: confirmingIds.size || maps.length ? 'watch' : 'ok',
-      storeList: [
-        ...releases.flatMap((r) =>
-          (r.evidence.attachedStores ?? []).map((s) => ({
-            storeId: `${r.id}-${s.storeId}`,
-            storeName: s.storeName,
-            customer: r.customer,
-            detail:
-              s.status === 'confirming'
-                ? `Confirms ${r.appName ?? 'release'} (${s.oldPositioned}/${s.oldSessions} → ${s.newPositioned}/${s.newSessions}, ${s.gapPp !== null ? formatPp(s.gapPp) : 'n/a'})`
-                : s.reason ?? s.status,
-          })),
-        ),
-        ...maps.map((m) => ({
-          storeId: m.storeId ?? m.id,
-          storeName: m.storeName ?? 'Store',
-          customer: m.customer,
-          detail: 'Map health action',
-        })),
-        ...sevenDay
-          .filter((s) => s.eligible || s.lowVolume)
-          .map((s) => ({
-            storeId: `7d-${s.storeId}`,
-            storeName: s.storeName,
-            customer: s.customer,
-            detail: `Seven-day all-app: ${s.detail}${s.exclusionReason ? ` · ${s.exclusionReason}` : ''}`,
-          })),
-        ...androidSeven.map((s) => ({
-          storeId: `7d-and-${s.storeId}`,
-          storeName: s.storeName,
-          customer: s.customer,
-          detail: `Seven-day Go Android: ${s.detail}${s.exclusionReason ? ` · ${s.exclusionReason}` : ''}`,
-        })),
-      ],
+      detail: [
+        dailyPhrase ? `Same-weekday all-app: ${dailyPhrase}` : null,
+        weeklyPhrase ? `Weekly all-app: ${weeklyPhrase}` : null,
+        androidPhrase && androidSegmentLabel
+          ? `${androidSegmentLabel}: ${androidPhrase}`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      storeList: comparisonRows,
     },
   ];
 }
@@ -614,23 +697,13 @@ export function buildHollisSdkControl(pack: FilteredPack): ControlComparison | n
   const nr = rate(n.positioned, n.sessions);
   const or_ = rate(o.positioned, o.sessions);
   const sdkNew = [...new Set(neu.map((r) => r.sdk_version))].join('/');
-  const sdkOld = [...new Set(old.map((r) => r.sdk_version))].join('/');
-  // Only mention Kaasberg 5.2.0 once that build is observed in the filtered pack.
-  const kaasberg520Seen = pack.sessions.some(
-    (r) =>
-      r.customer === 'Kaasberg' &&
-      /go/i.test(r.app_name) &&
-      r.app_version === '5.2.0',
-  );
-  const sdkNote = kaasberg520Seen
-    ? ` Hollis 24.48 and Kaasberg Go 5.2.0 share SDK 4.8.0; 24.46 used ${sdkOld}. This internal control weakens a universal SDK claim.`
-    : ` Hollis 24.48 used SDK ${sdkNew}; 24.46 used ${sdkOld}.`;
   const windowLabel = formatIsoRange(windowStart, windowEnd);
+  const nearPct = nr.rate !== null ? `${(nr.rate * 100).toFixed(0)}%` : formatRatePct(nr.rate);
   return {
     id: 'hollis_android_2448_control',
-    title: 'Hollis Shopper Android 24.48 control',
-    detail: `Across five live Hollis stores, ${formatRatePct(nr.rate)} (${n.positioned}/${n.sessions}) on 24.48 (SDK ${sdkNew}) vs ${formatRatePct(or_.rate)} (${o.positioned}/${o.sessions}) on 24.46 (SDK ${sdkOld}) during ${windowLabel}.${sdkNote}`,
-    comparisonLabel: 'vs. previous app version (same dates)',
+    title: 'Hollis Shopper on Android also uses SDK 4.8.0',
+    detail: `Positioning stayed near ${nearPct} across five live stores (${formatRatePct(nr.rate)} on 24.48 · ${n.positioned}/${n.sessions} vs ${formatRatePct(or_.rate)} on 24.46 · ${o.positioned}/${o.sessions} during ${windowLabel}, SDK ${sdkNew}). Start with the Kaasberg integration.`,
+    comparisonLabel: 'Peer SDK comparison · not an SDK clearance',
   };
 }
 

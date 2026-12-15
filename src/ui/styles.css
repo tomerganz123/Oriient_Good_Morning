@@ -772,11 +772,55 @@ button.linkish:hover {
 
 .sp-chart__plot {
   display: grid;
-  grid-template-columns: repeat(14, minmax(0, 1fr));
-  gap: 0.2rem;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  gap: 0.35rem;
   align-items: stretch;
   min-height: 7.5rem;
   padding: 0.35rem 0;
+}
+
+.sp-chart__yaxis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-end;
+  font-size: 0.62rem;
+  color: var(--muted);
+  padding: 0.15rem 0 1.4rem;
+  line-height: 1;
+}
+
+.sp-chart__cols {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 0.2rem;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.sp-chart__xticks {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.62rem;
+  color: var(--muted);
+  padding-left: 2.95rem;
+  margin-top: 0.15rem;
+}
+
+.sp-chart__units {
+  margin: 0.25rem 0 0;
+  padding-left: 2.95rem;
+}
+
+.timeline-list {
+  margin: 0.35rem 0 0;
+  padding-left: 1.1rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.timeline-list li {
+  margin: 0.2rem 0;
 }
 
 .sp-chart__col {
@@ -1029,8 +1073,22 @@ button.linkish:hover {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .sp-chart__plot {
+    grid-template-columns: 2.1rem minmax(0, 1fr);
+  }
+
   .sp-chart__date {
+    font-size: 0.5rem;
+    letter-spacing: -0.02em;
+  }
+
+  .sp-chart__xticks {
+    padding-left: 2.4rem;
     font-size: 0.55rem;
+  }
+
+  .sp-chart__units {
+    padding-left: 2.4rem;
   }
 
   .sdk-health__line--secondary span:nth-child(n + 3) {

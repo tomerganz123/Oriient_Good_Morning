@@ -118,6 +118,7 @@ export function Dashboard({
           items={snapshot.sessionPerformance.items}
           methodology={snapshot.sessionPerformance.methodology}
           defaultScopeId={snapshot.sessionPerformance.defaultScopeId}
+          aggregateNote={snapshot.sessionPerformance.aggregateNote}
         />
       )}
 
@@ -189,6 +190,7 @@ export function Dashboard({
           issue={primary}
           draft={snapshot.drafts[primary.id]}
           primary
+          isHq={isHq}
           onEvidence={() => setEvidenceIssue(primary)}
           onHandoff={() => setHandoffIssue(primary)}
         />
@@ -196,11 +198,24 @@ export function Dashboard({
         <p className="freshness">No ranked issues for this scope and morning.</p>
       )}
 
+      {snapshot.controls.length > 0 && (
+        <section className="controls-block" aria-label="Peer rollout comparison">
+          {snapshot.controls.map((c) => (
+            <article key={c.id} className="issue-card is-secondary">
+              <h3>{c.title}</h3>
+              <p>{c.detail}</p>
+              <p className="freshness">{c.comparisonLabel}</p>
+            </article>
+          ))}
+        </section>
+      )}
+
       {rest.map((issue) => (
         <IssueCard
           key={issue.id}
           issue={issue}
           draft={snapshot.drafts[issue.id]}
+          isHq={isHq}
           onEvidence={() => setEvidenceIssue(issue)}
           onHandoff={() => setHandoffIssue(issue)}
         />
@@ -253,21 +268,6 @@ export function Dashboard({
             ))}
           </ul>
         </details>
-      )}
-
-      {snapshot.controls.length > 0 && (
-        <section className="controls-block">
-          <h2 className="section-head" style={{ display: 'block' }}>
-            Other rollout comparisons
-          </h2>
-          {snapshot.controls.map((c) => (
-            <article key={c.id} className="issue-card is-secondary">
-              <h3>{c.title}</h3>
-              <p>{c.detail}</p>
-              <p className="freshness">{c.comparisonLabel}</p>
-            </article>
-          ))}
-        </section>
       )}
 
       <details

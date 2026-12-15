@@ -181,7 +181,7 @@ export function buildWeekendSummary(
 
   for (const issue of sundayAll.filter((i) => i.urgency === 'action')) {
     highlights.push({
-      kind: 'outstanding',
+      kind: 'unresolved',
       title: issue.headline,
       detail: issue.evidence.nextCheck,
       issueId: issue.id,

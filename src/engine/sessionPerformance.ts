@@ -97,6 +97,8 @@ export interface SessionPerformancePanel {
   defaultScopeId: string | null;
   items: SessionPerfListItem[];
   methodology: string;
+  /** When fleet totals stay inside alert bands but open incidents remain. */
+  aggregateNote?: string | null;
 }
 
 export type SessionRowFilter = (r: SessionDaily) => boolean;
@@ -499,6 +501,63 @@ export function refineImpactSentence(
   return sessionPerfImpactSentence(compare, role);
 }
 
+function associateMixNote(
+  pack: FilteredPack,
+  customer: string,
+  day: string,
+  role: RoleId,
+): string | null {
+  const assoc = pack.sessions.filter(
+    (r) => r.date === day && r.customer === customer && isAssociateApp(r.app_name),
+  );
+  const shopper = pack.sessions.filter(
+    (r) => r.date === day && r.customer === customer && isShopperApp(r.app_name),
+  );
+  if (!assoc.length || !shopper.length) return null;
+  const aSess = assoc.reduce((n, r) => n + r.sessions, 0);
+  const sSess = shopper.reduce((n, r) => n + r.sessions, 0);
+  const aWalk = assoc.reduce((n, r) => n + (r.sessions_walked_100m ?? 0), 0);
+  const sWalk = shopper.reduce((n, r) => n + (r.sessions_walked_100m ?? 0), 0);
+  const aPos = assoc.reduce((n, r) => n + r.positioned_sessions, 0);
+  const aWalkPct = aSess > 0 ? (aWalk / aSess) * 100 : null;
+  const sWalkPct = sSess > 0 ? (sWalk / sSess) * 100 : null;
+  const aSuccess = aSess > 0 ? (aPos / aSess) * 100 : null;
+  const parts: string[] = [];
+  if (aWalkPct !== null && sWalkPct !== null) {
+    parts.push(
+      `On ${day}, ${aWalkPct.toFixed(1)}% of Associate sessions reached 100 m versus ${sWalkPct.toFixed(1)}% of Shopper sessions.`,
+    );
+  }
+  if (aSuccess !== null) {
+    parts.push(`Associate positioning success was ${aSuccess.toFixed(1)}%.`);
+  }
+  parts.push('Staff sessions are usually shorter. Compare this app with its own recent results.');
+  if (role === 'ops' || role === 'mobile') {
+    const bug = pack.events.find(
+      (e) =>
+        e.customer === customer &&
+        e.type === 'known_bug' &&
+        /associate/i.test(`${e.title} ${e.details}`),
+    );
+    if (bug) {
+      const openSince = bug.date
+        ? new Date(bug.date + 'T12:00:00').toLocaleString('en-US', {
+            month: 'short',
+            day: 'numeric',
+          })
+        : 'earlier';
+      const bugId = bug.title.replace(/\s*\(open\)/i, '').trim();
+      const detail = bug.details
+        .replace(/^Hollis Associate on /i, 'On ')
+        .replace(/\.\s*Open since[^.]+\.?/i, '.')
+        .replace(/\s*fix planned for Q1\.?/i, ' Fix planned for Q1.')
+        .trim();
+      parts.push(`Known issue · ${bugId} · Open since ${openSince}. ${detail}`);
+    }
+  }
+  return parts.join(' ');
+}
+
 export function buildSessionPerformanceBlock(
   pack: FilteredPack,
   filter: SessionRowFilter,
@@ -522,13 +581,23 @@ export function buildSessionPerformanceBlock(
     compare.currentDate,
     trend[0]?.date,
   );
+  let note =
+    'Daily totals across the selected population. Success is the share of sessions that found a reliable position at least once. This is separate from blue-dot availability and from new-vs-prior build comparisons.';
+  const assocCustomer = scopeId.startsWith('hq-associate:')
+    ? scopeId.slice('hq-associate:'.length)
+    : /associate/i.test(scopeLabel)
+      ? pack.sessions.find((r) => filter(r))?.customer ?? null
+      : null;
+  if (assocCustomer) {
+    const mix = associateMixNote(pack, assocCustomer, compare.currentDate, role);
+    if (mix) note = mix;
+  }
   return {
     compare,
     trend,
     events,
     impactSentence: refineImpactSentence(compare, role),
-    note:
-      'Daily totals across the selected population. Success is the share of sessions that found a reliable position at least once. This is separate from blue-dot availability and from new-vs-prior build comparisons.',
+    note,
   };
 }
 
@@ -724,9 +793,38 @@ export function buildSessionPerformancePanel(
     }
   }
 
+  // Internal Associate detail (Hollis) — known bug + usage mix live on this scope.
+  if (role === 'ops' || role === 'mobile') {
+    const customers = customerScope
+      ? [customerScope]
+      : [...new Set(pack.stores.map((s) => s.customer))];
+    for (const customer of customers) {
+      if (!pack.sessions.some((r) => r.customer === customer && isAssociateApp(r.app_name))) {
+        continue;
+      }
+      const block = buildSessionPerformanceBlock(
+        pack,
+        (r) => r.customer === customer && isAssociateApp(r.app_name),
+        `associate:${customer}`,
+        `${customer} Associate`,
+        `${customer} · Associate across platforms`,
+        role,
+      );
+      if (!block) continue;
+      items.push({
+        scopeId: block.compare.scopeId,
+        scopeLabel: block.compare.scopeLabel,
+        severity: block.compare.severity,
+        summary: `${formatCount(block.compare.baseline.total)} → ${formatCount(block.compare.current.total)} (${formatPctDelta(block.compare.total.delta)}); success ${formatSuccessRate(block.compare.baseline.successRate)} → ${formatSuccessRate(block.compare.current.successRate)} (${formatPpDelta(block.compare.success.delta)})`,
+        block,
+      });
+    }
+  }
+
   return {
     defaultScopeId: items[0]?.scopeId ?? null,
     items,
     methodology,
+    aggregateNote: null,
   };
 }
